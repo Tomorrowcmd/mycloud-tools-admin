@@ -1,0 +1,212 @@
+package store
+
+import (
+	"database/sql"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	_ "modernc.org/sqlite"
+
+	"mycloud-tools-admin/internal/config"
+)
+
+// Store 封装 SQLite 连接。SQLite 单写入者的特性下把连接池限制为 1，
+// 避免并发写触发 SQLITE_BUSY，读取压力对这个工具站来说可以忽略。
+type Store struct {
+	db  *sql.DB
+	cfg *config.Config
+	// absPath 是解析后的数据库绝对路径，供 /health 自报位置，便于运维确认数据落在哪。
+	absPath string
+}
+
+const schema = `
+CREATE TABLE IF NOT EXISTS schema_meta (
+	key   TEXT PRIMARY KEY,
+	value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS oui_vendor (
+	prefix     TEXT PRIMARY KEY,
+	vendor     TEXT NOT NULL,
+	source     TEXT NOT NULL DEFAULT 'builtin',
+	imported_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS port_info (
+	port        INTEGER NOT NULL,
+	protocol    TEXT NOT NULL,
+	service     TEXT NOT NULL,
+	description TEXT NOT NULL DEFAULT '',
+	PRIMARY KEY (port, protocol)
+);
+
+CREATE TABLE IF NOT EXISTS http_status (
+	code    INTEGER PRIMARY KEY,
+	phrase  TEXT NOT NULL,
+	chinese TEXT NOT NULL,
+	detail  TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS mime_type (
+	ext   TEXT PRIMARY KEY,
+	mime  TEXT NOT NULL,
+	descr TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS holiday (
+	date      TEXT PRIMARY KEY,
+	year      INTEGER NOT NULL,
+	name      TEXT NOT NULL,
+	statutory INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_holiday_year ON holiday (year, date);
+
+CREATE TABLE IF NOT EXISTS workday_swap (
+	date TEXT PRIMARY KEY,
+	year INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_swap_year ON workday_swap (year);
+
+CREATE TABLE IF NOT EXISTS tax_bracket (
+	scope      TEXT NOT NULL,
+	seq        INTEGER NOT NULL,
+	min_amount REAL NOT NULL,
+	max_amount REAL,
+	rate       REAL NOT NULL,
+	deduction  REAL NOT NULL,
+	PRIMARY KEY (scope, seq)
+);
+
+CREATE TABLE IF NOT EXISTS currency (
+	code   TEXT PRIMARY KEY,
+	name   TEXT NOT NULL,
+	symbol TEXT NOT NULL,
+	cny    REAL NOT NULL
+);
+
+-- 实时汇率缓存：base 固定为 CNY，rates 存 JSON 对象，fetched_at 为 Unix 秒
+CREATE TABLE IF NOT EXISTS currency_rate (
+	base       TEXT PRIMARY KEY,
+	rates      TEXT NOT NULL,
+	source     TEXT NOT NULL DEFAULT '',
+	fetched_at INTEGER NOT NULL
+);
+
+-- IP 归属地缓存，payload 存上游返回的 JSON
+CREATE TABLE IF NOT EXISTS ip_geo (
+	ip         TEXT PRIMARY KEY,
+	payload    TEXT NOT NULL,
+	fetched_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS tool_usage (
+	tool_id      TEXT PRIMARY KEY,
+	category     TEXT NOT NULL DEFAULT '',
+	calls        INTEGER NOT NULL DEFAULT 0,
+	last_used_at INTEGER NOT NULL DEFAULT 0
+);
+`
+
+// Open 打开数据库文件（必要时创建父目录），执行建表并播种初始数据。
+func Open(cfg *config.Config) (*Store, error) {
+	path := cfg.DBPath
+	if parent := filepath.Dir(path); parent != "" && parent != "." {
+		if err := os.MkdirAll(parent, 0o755); err != nil {
+			return nil, fmt.Errorf("创建数据库目录失败: %w", err)
+		}
+	}
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return nil, fmt.Errorf("解析数据库路径失败: %w", err)
+	}
+
+	dsn := fmt.Sprintf(
+		"file:%s?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(ON)",
+		filepath.ToSlash(absolute),
+	)
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, fmt.Errorf("打开 SQLite 失败: %w", err)
+	}
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+
+	if err := db.Ping(); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("连接 SQLite 失败: %w", err)
+	}
+	if _, err := db.Exec(schema); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("初始化表结构失败: %w", err)
+	}
+
+	store := &Store{db: db, cfg: cfg, absPath: absolute}
+	if err := store.seed(); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return store, nil
+}
+
+func (s *Store) Close() error {
+	if s.db == nil {
+		return nil
+	}
+	return s.db.Close()
+}
+
+func (s *Store) DB() *sql.DB { return s.db }
+
+// Path 返回数据库文件的绝对路径（相对路径已按启动时的工作目录解析）。
+func (s *Store) Path() string { return s.absPath }
+
+func (s *Store) meta(key string) (string, bool) {
+	var value string
+	err := s.db.QueryRow(`SELECT value FROM schema_meta WHERE key = ?`, key).Scan(&value)
+	if err != nil {
+		return "", false
+	}
+	return value, true
+}
+
+func (s *Store) setMeta(key, value string) error {
+	_, err := s.db.Exec(
+		`INSERT INTO schema_meta (key, value) VALUES (?, ?)
+		 ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+		key, value,
+	)
+	return err
+}
+
+func (s *Store) count(table string) (int, error) {
+	var total int
+	err := s.db.QueryRow(fmt.Sprintf(`SELECT COUNT(*) FROM %s`, table)).Scan(&total)
+	return total, err
+}
+
+// dataTables 是需要对外汇报规模的表，顺序即 /health 输出顺序。
+var dataTables = []string{
+	"oui_vendor",
+	"port_info",
+	"http_status",
+	"mime_type",
+	"holiday",
+	"workday_swap",
+	"tax_bracket",
+	"currency",
+	"tool_usage",
+}
+
+// TableCounts 返回各基础数据表的行数，用于 /health 自检。
+func (s *Store) TableCounts() (map[string]int, error) {
+	counts := make(map[string]int, len(dataTables))
+	for _, table := range dataTables {
+		total, err := s.count(table)
+		if err != nil {
+			return nil, fmt.Errorf("统计 %s 行数失败: %w", table, err)
+		}
+		counts[table] = total
+	}
+	return counts, nil
+}

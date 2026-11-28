@@ -1,0 +1,224 @@
+port,protocol,service,description
+0,TCP/UDP,Reserved,保留端口
+1,TCP/UDP,tcpmux,TCP 端口多路复用
+7,TCP/UDP,Echo,回显服务
+9,TCP/UDP,Discard,丢弃服务
+13,TCP/UDP,Daytime,日期时间服务
+17,TCP/UDP,QOTD,每日一句
+19,TCP/UDP,Chargen,字符生成服务
+20,TCP,FTP-DATA,FTP 数据传输
+21,TCP,FTP,FTP 控制连接
+22,TCP,SSH / SFTP,安全远程登录与文件传输
+23,TCP,Telnet,明文远程登录（不推荐）
+25,TCP,SMTP,邮件传输（服务器间）
+37,TCP/UDP,Time,时间协议
+42,TCP,Nameserver,ARPA 主机名服务
+43,TCP,WHOIS,Whois 域名注册信息查询
+49,TCP/UDP,TACACS,终端访问控制器访问控制
+53,TCP/UDP,DNS,域名解析
+67,UDP,DHCP,DHCP 服务端
+68,UDP,DHCP,DHCP 客户端
+69,UDP,TFTP,简单文件传输
+70,TCP,Gopher,Gopher 信息检索
+79,TCP,Finger,Finger 用户信息查询
+80,TCP,HTTP,超文本传输
+81,TCP,HTTP-Alt,Tor 常用 HTTP 备用端口
+88,TCP,Kerberos,Kerberos 身份认证
+101,TCP,HOSTNAME,主机名查询
+102,TCP,ISO-TSAP,ISO 传输服务访问点
+107,TCP,RTELNET,远程 Telnet
+109,TCP,POP2,邮件接收（旧版）
+110,TCP,POP3,邮件接收
+111,TCP/UDP,RPCBind,Sun RPC 端口映射
+113,TCP,IDENT,身份识别协议
+115,TCP,SFTP,简单文件传输协议（非 SSH）
+117,TCP,UUCP-Path,UUCP 路径服务
+119,TCP,NNTP,新闻组传输
+123,UDP,NTP,网络时间同步
+135,TCP,RPC,Windows RPC 端点映射
+136,TCP,PROFILE,PROFILE 命名系统
+137,UDP,NetBIOS-NS,NetBIOS 名称服务
+138,UDP,NetBIOS-DGM,NetBIOS 数据报服务
+139,TCP,NetBIOS-SSN,Windows 文件共享
+143,TCP,IMAP,邮件接收（支持多文件夹）
+161,UDP,SNMP,网络管理
+162,TCP/UDP,SNMP-TRAP,SNMP 陷阱
+163,TCP,CMIP-Man,公共管理信息服务协议
+177,TCP/UDP,XDMCP,X 显示管理器控制协议
+179,TCP,BGP,边界网关协议
+194,TCP/UDP,IRC,互联网中继聊天
+201,TCP,AppleTalk-RMP,AppleTalk 路由维护
+220,TCP,IMAP3,IMAP 第 3 版
+256,TCP,2POP,邮件接收（早期）
+318,TCP/UDP,PKTIX,时间同步协议
+381,TCP/UDP,hp-collector,HP 性能采集
+383,TCP/UDP,hp-alarm-mgr,HP 告警管理
+389,TCP/UDP,LDAP,目录服务
+427,TCP/UDP,SLP,服务定位协议
+443,TCP,HTTPS,HTTP over TLS
+444,TCP,SNPP,简单网络寻呼协议
+445,TCP,SMB,Windows 文件与打印机共享
+464,TCP/UDP,Kerberos-PWD,Kerberos 修改密码
+465,TCP,SMTPS,SMTP over TLS（隐式）
+497,TCP,RetroSync,数据同步
+500,UDP,ISAKMP,IKE 密钥交换（VPN）
+512,TCP,exec,远程进程执行
+513,TCP,login,远程登录
+514,UDP,Syslog,系统日志
+515,TCP,LPD,打印服务
+517,UDP,Talk,Talk 会话
+518,UDP,NTalk,网络 Talk
+520,UDP,Route,RIP 路由信息协议
+524,TCP,NCP,Novell 核心协议
+540,TCP,UUCP,UUCP 文件传输
+546,TCP/UDP,DHCPv6-Client,DHCPv6 客户端
+547,TCP/UDP,DHCPv6-Server,DHCPv6 服务端
+548,TCP,AFP,Apple 文件协议
+554,TCP/UDP,RTSP,实时流媒体协议
+560,TCP,RMonitor,远程监视
+563,TCP,NNTPS,NNTP over TLS
+587,TCP,SMTP,邮件提交（客户端发信）
+593,TCP,HTTP-RPC-EpMap,Windows RPC over HTTP
+604,TCP,TUNNEL,TUNNEL 协议
+623,UDP,IPMI,智能平台管理接口
+631,TCP,IPP / CUPS,打印协议
+636,TCP,LDAPS,LDAP over TLS
+639,TCP,MSDP,组播源发现协议
+646,TCP,LDP,标签分发协议
+647,TCP,DHCP-Failover,DHCP 故障转移
+683,TCP/UDP,CORBA-IIOP,CORBA 互联网协议
+706,TCP,SILC,安全互联网现场连接
+749,TCP,Kerberos-Adm,Kerberos 管理服务
+853,TCP,DoT,DNS over TLS
+873,TCP,rsync,rsync 文件同步
+902,TCP,VMware-Server,VMware Server 管理
+904,TCP,VMware-Alt,VMware Server 备用端口
+989,TCP,FTPS-DATA,FTP over TLS 数据
+990,TCP,FTPS,FTP over TLS 控制
+992,TCP,TelnetS,Telnet over TLS
+993,TCP,IMAPS,IMAP over TLS
+995,TCP,POP3S,POP3 over TLS
+1010,TCP,surf,Java GUI 程序调试
+1080,TCP,SOCKS,SOCKS 代理
+1099,TCP,RMI-IIOP,Java RMI over IIOP
+1194,TCP/UDP,OpenVPN,OpenVPN 隧道
+1214,TCP,Kazaa,Kazaa 文件共享
+1234,TCP/UDP,Ultrex,Ultrex 进程通信
+1433,TCP,MSSQL,Microsoft SQL Server
+1434,UDP,MSSQL-Monitor,SQL Server 浏览器服务
+1500,TCP,VLSI-LM,VLSI License Manager
+1521,TCP,Oracle,Oracle 数据库监听
+1701,UDP,L2TP,L2TP 隧道
+1720,TCP,H.323,H.323 视频会议
+1723,TCP,PPTP,PPTP VPN
+1755,TCP,WMS,Windows 媒体服务
+1801,TCP/UDP,MSMQ,Microsoft 消息队列
+1812,UDP,RADIUS,RADIUS 认证
+1813,UDP,RADIUS-Acct,RADIUS 计费
+1863,TCP,MSNP,MSN 即时通讯
+1883,TCP,MQTT,MQTT 物联网消息
+1900,UDP,SSDP,简单服务发现协议（UPnP）
+1935,TCP,RTMP,实时消息协议（直播）
+2000,TCP,Cisco-SCCP,Cisco 瘦客户端控制协议
+2001,TCP,Cisco-SCCP-Aux,Cisco SCCP 辅助端口
+2049,TCP,NFS,网络文件系统
+2082,TCP,cPanel,cPanel 面板
+2083,TCP,cPanel-SSL,cPanel 面板（TLS）
+2086,TCP,WHM,WHM 主机管理
+2087,TCP,WHM-SSL,WHM 主机管理（TLS）
+2095,TCP,Webmail,cPanel Webmail
+2096,TCP,Webmail-SSL,cPanel Webmail（TLS）
+2181,TCP,ZooKeeper,ZooKeeper 分布式协调
+2222,TCP,SSH-Alt,SSH 常用备用端口
+2375,TCP,Docker,Docker 远程 API（明文）
+2376,TCP,Docker-TLS,Docker 远程 API（TLS）
+2379,TCP,etcd,etcd 客户端通信
+2380,TCP,etcd-Peer,etcd 集群通信
+3000,TCP,Dev/Grafana,常见开发服务与 Grafana
+3128,TCP,Squid,Squid HTTP 代理
+3260,TCP,iSCSI,iSCSI 存储网络
+3306,TCP,MySQL,MySQL / MariaDB
+3307,TCP,MySQL-Alt,MySQL 备用端口
+3389,TCP,RDP,Windows 远程桌面
+3690,TCP,SVN,Subversion 版本控制
+4000,TCP,Dev,常见开发调试端口
+4369,TCP,EPMD,Erlang 端口映射守护进程
+4505,TCP,Salt,SaltStack 主节点发布
+4506,TCP,Salt-Req,SaltStack 主节点请求
+4560,TCP,Spark,Spark UI 常用端口
+5000,TCP,Dev/Flask,常见开发服务端口
+5001,TCP,Commvault,备份服务常用端口
+5060,TCP/UDP,SIP,会话初始协议
+5061,TCP,SIPS,SIP over TLS
+5222,TCP,XMPP,XMPP 客户端连接
+5223,TCP,XMPPS,XMPP over TLS
+5269,TCP,XMPP-Server,XMPP 服务器间连接
+5353,UDP,mDNS,多播 DNS（Bonjour）
+5357,TCP,WSDAPI,Windows Web 服务
+5432,TCP,PostgreSQL,PostgreSQL 数据库
+5433,TCP,PostgreSQL-Alt,PostgreSQL 备用端口
+5601,TCP,Kibana,Kibana 可视化
+5670,TCP,Fluentd,Fluentd 日志转发
+5672,TCP,AMQP,RabbitMQ 消息队列
+5900,TCP,VNC,VNC 远程桌面
+5901,TCP,VNC-1,VNC 显示 1
+5984,TCP,CouchDB,CouchDB 数据库
+5985,TCP,WinRM,Windows 远程管理（HTTP）
+5986,TCP,WinRM-HTTPS,Windows 远程管理（HTTPS）
+6000,TCP,X11,X Window 系统
+6379,TCP,Redis,Redis 缓存
+6443,TCP,Kubernetes API,K8s API Server
+6660,TCP,IRCU,IRC 服务器
+6667,TCP,IRC,IRC 默认端口
+7000,TCP,Cassandra,Cassandra 节点间通信
+7001,TCP,WebLogic,WebLogic 应用服务器
+7002,TCP,Cassandra-TLS,Cassandra 节点间 TLS
+7070,TCP,RealServer,RealNetworks 流媒体
+7077,TCP,Spark-Master,Spark Master
+7474,TCP,Neo4j,Neo4j 浏览器
+8000,TCP,HTTP-Alt,常见 HTTP 备用端口
+8008,TCP,HTTP-Alt,常见 HTTP 备用端口
+8009,TCP,AJP,Tomcat AJP 连接器
+8010,TCP,XMPP-Alt,XMPP 备用端口
+8020,TCP,Intu-EC,Intuit EC 服务
+8080,TCP,HTTP-Proxy,常见 HTTP 代理与开发端口
+8081,TCP,HTTP-Alt,常见备用 Web 端口
+8082,TCP,HTTP-Alt,BlackICE / 备用 Web 端口
+8083,TCP,HTTP-Alt,备用 Web 端口
+8086,TCP,InfluxDB,InfluxDB 时序数据库
+8087,TCP,SwiftStack,SwiftStack 代理
+8088,TCP,Radicale,Radicale CalDAV 服务
+8089,TCP,HTTP-Alt,备用 Web 端口
+8090,TCP,HTTP-Alt,备用 Web 端口
+8123,TCP,HomeAssistant,Home Assistant 智能家居
+8161,TCP,Activemq-Web,ActiveMQ Web 控制台
+8443,TCP,HTTPS-Alt,常见备用 HTTPS 端口
+8888,TCP,HTTP-Alt,Jupyter / 宝塔面板常用端口
+8889,TCP,HTTP-Alt,MAMP / 备用开发端口
+9000,TCP,PHP-FPM,PHP-FPM / SonarQube
+9001,TCP,Tor-OrPort,Tor 节点端口
+9042,TCP,Cassandra-Native,Cassandra 原生协议
+9090,TCP,Prometheus,Prometheus / Cockpit
+9092,TCP,Kafka,Kafka 消息队列
+9093,TCP,Kafka-AlertManager,Alertmanager 告警
+9100,TCP,NodeExporter,Prometheus 节点导出器
+9200,TCP,Elasticsearch,Elasticsearch HTTP 接口
+9300,TCP,Elasticsearch-Cluster,Elasticsearch 集群通信
+9418,TCP,Git,Git 版本控制服务
+9800,TCP,WebDAV,WebDAV 文件服务
+9870,TCP,Stunnel,Stunnel TLS 隧道
+10000,TCP,Webmin,Webmin 服务器管理面板
+10001,TCP,SCP,SCP 文件传输
+10050,TCP,Zabbix-Agent,Zabbix 客户端
+10051,TCP,Zabbix-Server,Zabbix 服务端
+10250,TCP,Kubelet,Kubernetes Kubelet API
+10255,TCP,Kubelet-RO,Kubernetes Kubelet 只读端口
+11211,TCP/UDP,Memcached,Memcached 缓存
+15672,TCP,RabbitMQ-MGMT,RabbitMQ 管理界面
+27017,TCP,MongoDB,MongoDB 数据库
+27018,TCP,MongoDB-Shard,MongoDB 分片服务
+50000,TCP,SAP,SAP 应用服务器
+5173,TCP,Vite,Vite 开发服务器默认端口
+54321,TCP,Bo2k,常见远程管理工具
+61616,TCP,ActiveMQ,ActiveMQ OpenWire 协议
+49152,TCP/UDP,Dynamic,动态端口范围起点

@@ -1,0 +1,15 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="mycloud-tools-admin" type="GoApplicationRunConfiguration" factoryName="Go Application">
+    <module name="mycloud-tools-admin" />
+    <working_directory value="$PROJECT_DIR$" />
+    <go_parameters value="" />
+    <envs>
+      <env name="APP_GIN_MODE" value="debug" />
+    </envs>
+    <kind value="FILE" />
+    <filePath value="$PROJECT_DIR$/main.go" />
+    <package value="mycloud-tools-admin" />
+    <directory value="$PROJECT_DIR$" />
+    <method v="2" />
+  </configuration>
+</component>

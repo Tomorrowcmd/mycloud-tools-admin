@@ -1,0 +1,35 @@
+prefix,vendor
+080007,Apple
+080009,Hewlett-Packard
+080020,Sun Microsystems / Oracle
+080027,PCS Systemtechnik（VirtualBox 默认网卡）
+08005A,IBM
+00000C,Cisco Systems
+00001B,Novell
+0000AA,Xerox（PARC）
+000569,VMware
+00090F,Fortinet
+000C29,VMware
+001018,Broadcom
+001422,Dell
+001517,Intel Corporate
+00155D,Microsoft（Hyper-V 虚拟网卡）
+00163E,Xen / 阿里云等虚拟化平台
+0016DB,Samsung Electronics
+001882,Huawei Technologies
+001A11,Google
+001B21,Intel Corporate
+001B63,Apple
+001C14,VMware
+001C42,Parallels
+001D0F,TP-Link Technologies
+0024D7,Intel Corporate
+00E04C,Realtek Semiconductor
+3C22FB,Apple
+3CA9F4,Intel Corporate
+525400,QEMU / KVM 虚拟网卡
+B827EB,Raspberry Pi Foundation
+DCA632,Raspberry Pi Trading
+E45F01,Raspberry Pi Trading
+F01898,Apple
+ACDE48,本地管理地址（未向 IEEE 注册）

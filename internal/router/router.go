@@ -1,0 +1,69 @@
+package router
+
+import (
+	"github.com/gin-gonic/gin"
+
+	"mycloud-tools-admin/internal/config"
+	"mycloud-tools-admin/internal/handler"
+	"mycloud-tools-admin/internal/middleware"
+	"mycloud-tools-admin/internal/store"
+)
+
+// New 组装 gin 引擎。前端 axios 的 baseURL 为 /api，接口路径由文档定义为 /v1/...，
+// 且 vite 代理不重写路径，因此对外真实路径是 /api/v1/...；同时把同一套路由再挂到
+// /v1 下，方便直接用 curl 或第三方客户端访问，无需带 /api 前缀。
+func New(cfg *config.Config, st *store.Store, api *handler.API) *gin.Engine {
+	engine := gin.New()
+	// 开启后，路径匹配但方法不匹配的请求走 NoMethod，能给出「不支持 xxx 方法」的提示。
+	engine.HandleMethodNotAllowed = true
+	engine.Use(middleware.Recovery())
+	engine.Use(middleware.Access(cfg.AccessLog))
+	engine.Use(middleware.CORS(cfg.AllowOrigins))
+	engine.Use(middleware.Usage(st, cfg.RecordUsage))
+
+	engine.NoRoute(handler.NotFound)
+	engine.NoMethod(handler.MethodNotAllowed)
+
+	register(engine.Group("/api/v1"), api)
+	register(engine.Group("/v1"), api)
+
+	return engine
+}
+
+// register 把全部工具接口挂到给定路由组。新增接口只需改这一处。
+func register(group *gin.RouterGroup, api *handler.API) {
+	// 连通性自检与使用统计
+	group.GET("/health", api.Get(api.Health))
+	group.GET("/stats", api.Get(api.UsageStats))
+
+	// C 档：状态码与 MIME 全量检索
+	group.GET("/codec/http-status-lookup", api.Get(api.HTTPStatusLookup))
+	group.GET("/codec/mime-lookup", api.Get(api.MIMELookup))
+
+	// C 档：服务器时间校时
+	group.GET("/datetime/current-timestamp", api.Get(api.CurrentTimestamp))
+	// B 档：节假日
+	group.GET("/datetime/holiday-lookup", api.Get(api.HolidayLookup))
+
+	// B 档：汇率与个税
+	group.GET("/calc/currency-converter", api.Get(api.CurrencyConverter))
+	group.POST("/calc/tax-calculator", api.Post(api.TaxCalculator))
+
+	// B 档：RSA 密钥生成
+	group.POST("/crypto/rsa-keygen", api.Post(api.RSAKeygen))
+
+	// A 档：必须后端才能拿到的能力
+	group.GET("/network/ssl-cert-check", api.Get(api.SSLCertCheck))
+	group.POST("/network/ping-test", api.Post(api.PingTest))
+	group.GET("/network/http-header-lookup", api.Get(api.HTTPHeaderLookup))
+	group.GET("/network/mac-address-lookup", api.Get(api.MACAddressLookup))
+
+	// B 档：网络类
+	group.GET("/network/ip-lookup", api.Get(api.IPLookup))
+	group.GET("/network/ipv6-lookup", api.Get(api.IPv6Lookup))
+	group.GET("/network/dns-lookup", api.Get(api.DNSLookup))
+	group.GET("/network/domain-resolve", api.Get(api.DomainResolve))
+	group.GET("/network/whois-lookup", api.Get(api.WhoisLookup))
+	group.GET("/network/port-lookup", api.Get(api.PortLookup))
+	group.POST("/network/user-agent-parse", api.Post(api.UserAgentParse))
+}

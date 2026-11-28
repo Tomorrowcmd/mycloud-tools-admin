@@ -1,0 +1,146 @@
+ext,mime,descr
+html,text/html,网页
+htm,text/html,网页
+xhtml,application/xhtml+xml,XHTML 网页
+css,text/css,样式表
+js,text/javascript,JavaScript
+mjs,text/javascript,JavaScript 模块
+cjs,text/javascript,JavaScript 模块（CommonJS）
+json,application/json,JSON 数据
+jsonld,application/ld+json,JSON-LD 链接数据
+xml,application/xml,XML 数据
+txt,text/plain,纯文本
+md,text/markdown,Markdown
+markdown,text/markdown,Markdown
+csv,text/csv,逗号分隔值
+tsv,text/tab-separated-values,制表符分隔值
+log,text/plain,日志文本
+rtf,application/rtf,富文本
+pdf,application/pdf,PDF 文档
+png,image/png,PNG 图片
+jpg,image/jpeg,JPEG 图片
+jpeg,image/jpeg,JPEG 图片
+jxl,image/jxl,JPEG XL 图片
+gif,image/gif,GIF 动图
+webp,image/webp,WebP 图片
+svg,image/svg+xml,SVG 矢量图
+ico,image/x-icon,网站图标
+bmp,image/bmp,位图
+tif,image/tiff,TIFF 图片
+tiff,image/tiff,TIFF 图片
+avif,image/avif,AVIF 图片
+heic,image/heic,HEIC 图片（Apple）
+mp3,audio/mpeg,MP3 音频
+wav,audio/wav,WAV 音频
+ogg,audio/ogg,OGG 音频
+oga,audio/ogg,OGG 音频
+aac,audio/aac,AAC 音频
+flac,audio/flac,FLAC 无损音频
+m4a,audio/mp4,M4A 音频
+opus,audio/opus,Opus 音频
+mid,audio/midi,MIDI 音频
+midi,audio/midi,MIDI 音频
+mp4,video/mp4,MP4 视频
+m4v,video/x-m4v,M4V 视频
+webm,video/webm,WebM 视频
+mov,video/quicktime,QuickTime 视频
+avi,video/x-msvideo,AVI 视频
+mkv,video/x-matroska,Matroska 视频
+flv,video/x-flv,Flash 视频
+wmv,video/x-ms-wmv,Windows Media 视频
+mpg,video/mpeg,MPEG 视频
+mpeg,video/mpeg,MPEG 视频
+3gp,video/3gpp,3GP 手机视频
+ts,video/mp2t,MPEG 传输流
+zip,application/zip,ZIP 压缩包
+rar,application/vnd.rar,RAR 压缩包
+7z,application/x-7z-compressed,7-Zip 压缩包
+gz,application/gzip,Gzip 压缩包
+tgz,application/gzip,Tar.gz 压缩包
+bz2,application/x-bzip2,Bzip2 压缩包
+xz,application/x-xz,XZ 压缩包
+tar,application/x-tar,TAR 归档
+zst,application/zstd,Zstandard 压缩包
+doc,application/msword,Word 97-2003
+docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,Word 文档
+xls,application/vnd.ms-excel,Excel 97-2003
+xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,Excel 表格
+ppt,application/vnd.ms-powerpoint,PPT 97-2003
+pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation,PPT 演示
+odt,application/vnd.oasis.opendocument.text,OpenDocument 文本
+ods,application/vnd.oasis.opendocument.spreadsheet,OpenDocument 表格
+epub,application/epub+zip,电子书
+woff,font/woff,WOFF 字体
+woff2,font/woff2,WOFF2 字体
+ttf,font/ttf,TrueType 字体
+otf,font/otf,OpenType 字体
+eot,application/vnd.ms-fontobject,嵌入式字体
+wasm,application/wasm,WebAssembly
+apk,application/vnd.android.package-archive,安卓安装包
+aab,application/vnd.android.app-bundle,安卓 App Bundle
+exe,application/vnd.microsoft.portable-executable,Windows 可执行文件
+msi,application/x-msi,Windows 安装包
+dmg,application/x-apple-diskimage,macOS 磁盘镜像
+pkg,application/x-apple-installer-package,macOS 安装包
+deb,application/vnd.debian.binary-package,Debian 软件包
+rpm,application/x-rpm,RPM 软件包
+iso,application/x-iso9660-image,光盘镜像
+sql,application/sql,SQL 脚本
+yaml,application/yaml,YAML 配置
+yml,application/yaml,YAML 配置
+toml,application/toml,TOML 配置
+ini,text/plain,INI 配置
+conf,text/plain,配置文件
+env,text/plain,环境变量文件
+sh,text/x-shellscript,Shell 脚本
+bash,text/x-shellscript,Bash 脚本
+bat,text/plain,Windows 批处理
+ps1,text/plain,PowerShell 脚本
+py,text/x-python,Python 源码
+go,text/x-go,Go 源码
+rs,text/x-rust,Rust 源码
+java,text/x-java-source,Java 源码
+kt,text/x-kotlin,Kotlin 源码
+swift,text/x-swift,Swift 源码
+c,text/x-csrc,C 源码
+h,text/x-chdr,C 头文件
+cpp,text/x-c++src,C++ 源码
+cs,text/x-csharp,C# 源码
+php,text/x-php,PHP 源码
+rb,text/x-ruby,Ruby 源码
+lua,text/x-lua,Lua 源码
+pl,text/x-perl,Perl 源码
+scala,text/x-scala,Scala 源码
+ts,text/typescript,TypeScript 源码
+tsx,text/typescript,TypeScript JSX
+jsx,text/javascript,JavaScript JSX
+vue,text/plain,Vue 单文件组件
+svelte,text/plain,Svelte 组件
+graphql,application/graphql,GraphQL 查询
+proto,text/plain,Protocol Buffers 定义
+ics,text/calendar,日历事件
+vcf,text/vcard,联系人名片
+eml,message/rfc822,邮件文件
+msg,application/vnd.ms-outlook,Outlook 邮件
+wgt,application/widget,Widget 包
+crx,application/x-chrome-extension,Chrome 扩展
+mpkg,application/vnd.apple.installer+xml,macOS 安装包
+jar,application/java-archive,Java 归档
+war,application/java-archive,Java Web 归档
+bin,application/octet-stream,二进制流
+dat,application/octet-stream,二进制数据
+db,application/octet-stream,数据库文件
+sqlite,application/vnd.sqlite3,SQLite 数据库
+torrent,application/x-bittorrent,种子文件
+swf,application/x-shockwave-flash,Flash 动画
+psd,image/vnd.adobe.photoshop,Photoshop 文档
+ai,application/postscript,Illustrator 文档
+sketch,application/octet-stream,Sketch 设计稿
+fig,application/octet-stream,Figma 设计稿
+stl,model/stl,3D 打印模型
+obj,model/obj,3D 模型
+glb,model/gltf-binary,glTF 二进制模型
+gltf,model/gltf+json,glTF 模型
+step,application/step,STEP 三维模型
+dwg,application/acad,CAD 图纸
+dxf,image/vnd.dxf,CAD 交换格式
