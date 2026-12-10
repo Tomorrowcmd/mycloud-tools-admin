@@ -7,7 +7,7 @@
 
 ```bash
 go run .                 # 默认监听 :9020，数据库 data/tools.db（首次启动自动建表并播种）
-python scripts/smoke_test.py   # 逐个接口冒烟测试
+python ../mycloud-tools-package/smoke_test.py   # 逐个接口冒烟测试（脚本在仓库同级 mycloud-tools-package 目录）
 ```
 
 ## 文档
@@ -80,8 +80,9 @@ internal/store           SQLite：建表、播种、查询、缓存、调用统�
 internal/resp            统一响应信封 {code,message,data} 与有序 KV（保证 kv 字段顺序）
 internal/param           入参收敛，语义对齐前端 asString/asInt/asBool
 internal/data            内置 CSV 数据（HTTP 状态码、MIME、端口、节假日、税率、币种、OUI）
-scripts/smoke_test.py    19 项接口冒烟测试
 ```
+
+19 项接口冒烟测试脚本不在本仓库内，位于同级目录 `../mycloud-tools-package/smoke_test.py`。
 
 ## 注意事项
 
