@@ -128,6 +128,7 @@ func (s *Services) CheckSSL(ctx context.Context, rawURL string, timeout time.Dur
 	summary.Set("证书链层数", fmt.Sprintf("%d 层", len(state.PeerCertificates)))
 	summary.Set("SNI", host)
 
+	// 证书链第一张是服务端自己的叶子证书，后续为中间证书
 	leaf := state.PeerCertificates[0]
 	now := s.Now()
 	notBefore := leaf.NotBefore.In(now.Location())
@@ -182,6 +183,7 @@ func dialTLS(ctx context.Context, address, serverName string, timeout time.Durat
 	if err != nil {
 		return nil, tls.ConnectionState{}, err
 	}
+	// ServerName 即 SNI，同一 IP 部署多张证书时由它决定服务端返回哪一张
 	conn := tls.Client(raw, &tls.Config{ServerName: serverName, InsecureSkipVerify: true})
 	if err = conn.HandshakeContext(ctx); err != nil {
 		raw.Close()
@@ -198,10 +200,12 @@ func dialTLS(ctx context.Context, address, serverName string, timeout time.Durat
 	return conn, state, verifyErr
 }
 
+// verifyChain 用系统根证书库手动重建信任链，独立于握手过程得出校验结论。
 func verifyChain(leaf *x509.Certificate, intermediates []*x509.Certificate, serverName string, roots *x509.CertPool, poolErr error) error {
 	if poolErr != nil {
 		return fmt.Errorf("读取系统根证书失败：%w", poolErr)
 	}
+	// 服务端一般不下发根证书，这里只把中间证书组池，供构建证书路径使用
 	inter := x509.NewCertPool()
 	for _, cert := range intermediates {
 		inter.AddCert(cert)
@@ -225,6 +229,7 @@ func supportedVersions(ctx context.Context, host, port string, timeout time.Dura
 			cancel()
 			continue
 		}
+		// Min/MaxVersion 设为同一值即锁定单一版本，逐个探测得到支持清单
 		tlsConn := tls.Client(conn, &tls.Config{
 			ServerName:         host,
 			InsecureSkipVerify: true,
@@ -243,6 +248,7 @@ func supportedVersions(ctx context.Context, host, port string, timeout time.Dura
 	return out
 }
 
+// versionName 把 TLS 协议版本常量转成可读名称。
 func versionName(version uint16) string {
 	for _, item := range tlsVersions {
 		if item.version == version {
@@ -259,6 +265,7 @@ func versionName(version uint16) string {
 	}
 }
 
+// subjectText 拼出证书主体的 CN 与组织名展示文本。
 func subjectText(cert *x509.Certificate) string {
 	parts := make([]string, 0, 2)
 	if cert.Subject.CommonName != "" {
@@ -273,6 +280,7 @@ func subjectText(cert *x509.Certificate) string {
 	return strings.Join(parts, ", ")
 }
 
+// issuerText 拼出颁发者的 CN（附组织名）展示文本。
 func issuerText(cert *x509.Certificate) string {
 	if cert.Issuer.CommonName == "" {
 		return cert.Issuer.String()
@@ -283,6 +291,7 @@ func issuerText(cert *x509.Certificate) string {
 	return cert.Issuer.CommonName
 }
 
+// sanText 汇总 SAN 中的域名、IP、邮箱与 URI，条目过多时截断展示。
 func sanText(cert *x509.Certificate) string {
 	entries := make([]string, 0, len(cert.DNSNames)+len(cert.IPAddresses)+len(cert.EmailAddresses))
 	entries = append(entries, cert.DNSNames...)
@@ -306,6 +315,7 @@ func sanText(cert *x509.Certificate) string {
 	return strings.Join(entries, ", ")
 }
 
+// publicKeyText 按公钥类型输出算法名称与密钥长度。
 func publicKeyText(cert *x509.Certificate) string {
 	switch key := cert.PublicKey.(type) {
 	case *rsa.PublicKey:
@@ -319,11 +329,13 @@ func publicKeyText(cert *x509.Certificate) string {
 	}
 }
 
+// serialText 把证书序列号格式化为两字符一组、冒号分隔的十六进制（与 openssl 展示一致）。
 func serialText(serial *big.Int) string {
 	if serial == nil {
 		return "-"
 	}
 	text := strings.ToUpper(serial.Text(16))
+	// 奇数位时补零，保证能按字节两两分组
 	if len(text)%2 != 0 {
 		text = "0" + text
 	}
@@ -334,6 +346,7 @@ func serialText(serial *big.Int) string {
 	return strings.Join(groups, ":")
 }
 
+// validityVerdict 综合有效期与链校验错误，给出证书有效性的最终结论。
 func validityVerdict(cert *x509.Certificate, host string, now time.Time, verifyErr error) (string, string) {
 	if now.Before(cert.NotBefore) {
 		return "尚未生效", fmt.Sprintf("证书生效时间为 %s", cert.NotBefore.Format("2006-01-02 15:04:05"))
@@ -344,6 +357,8 @@ func validityVerdict(cert *x509.Certificate, host string, now time.Time, verifyE
 	if verifyErr == nil {
 		return "有效", "证书在有效期内且通过了系统根证书链校验"
 	}
+	// x509 校验错误没有类型化常量，只能按错误文本归类
+	// x509 校验错误没有类型化常量，只能按错误文本归类
 	message := verifyErr.Error()
 	switch {
 	case strings.Contains(message, "certificate signed by unknown authority"):
@@ -357,6 +372,7 @@ func validityVerdict(cert *x509.Certificate, host string, now time.Time, verifyE
 	}
 }
 
+// chainResultText 输出证书链完整性的结论短语。
 func chainResultText(verifyErr error, depth int) string {
 	if verifyErr == nil {
 		return fmt.Sprintf("完整（%d 级）", depth)
@@ -364,6 +380,7 @@ func chainResultText(verifyErr error, depth int) string {
 	return "校验未通过"
 }
 
+// chainResultNote 逐层列出证书链中每级证书的颁发者，便于定位断链位置。
 func chainResultNote(verifyErr error, state tls.ConnectionState) string {
 	names := make([]string, 0, len(state.PeerCertificates))
 	for i, cert := range state.PeerCertificates {
@@ -383,6 +400,7 @@ func chainResultNote(verifyErr error, state tls.ConnectionState) string {
 	return text
 }
 
+// buildSSLNote 汇总证书详情、链校验结果与处置建议，生成给用户的完整说明文本。
 func buildSSLNote(host, address string, leaf *x509.Certificate, remainingDays int, verifyErr error, state tls.ConnectionState) string {
 	var builder strings.Builder
 	fmt.Fprintf(&builder, "目标：%s（SNI=%s）\n", address, host)
@@ -418,10 +436,12 @@ func buildSSLNote(host, address string, leaf *x509.Certificate, remainingDays in
 	return builder.String()
 }
 
+// pemEncode 把 DER 编码的证书转为 PEM 文本。
 func pemEncode(raw []byte) string {
 	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: raw}))
 }
 
+// atoiDefault 将纯数字字符串转成 int，含非数字或结果为 0 时返回默认值。
 func atoiDefault(text string, def int) int {
 	value := 0
 	for _, char := range text {
@@ -436,6 +456,7 @@ func atoiDefault(text string, def int) int {
 	return value
 }
 
+// clampDuration 把时长限制在 [min, max] 区间，非正值直接取 min。
 func clampDuration(value, min, max time.Duration) time.Duration {
 	if value <= 0 {
 		return min
@@ -449,6 +470,7 @@ func clampDuration(value, min, max time.Duration) time.Duration {
 	return value
 }
 
+// ternary 字符串版三目运算，简化展示文案的拼接。
 func ternary(condition bool, whenTrue, whenFalse string) string {
 	if condition {
 		return whenTrue
@@ -456,6 +478,7 @@ func ternary(condition bool, whenTrue, whenFalse string) string {
 	return whenFalse
 }
 
+// describeErr 把 nil 错误转成占位文案，避免展示空字符串。
 func describeErr(err error) string {
 	if err == nil {
 		return "未知错误"

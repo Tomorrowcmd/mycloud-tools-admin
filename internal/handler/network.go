@@ -19,10 +19,12 @@ func (a *API) IPLookup(c *gin.Context, values param.Values) (any, error) {
 	self := values.Bool("self", false)
 	rawIP := values.String("ip", "")
 	if !self {
+		// self 模式直接使用本次请求的客户端 IP，因此 ip 参数仅在非 self 时必填
 		if _, err := values.Require("ip", "IP 地址"); err != nil {
 			return nil, err
 		}
 	}
+	// remote 控制是否调用上游归属地接口；最后一个参数是本次请求的客户端 IP，供 self 模式使用
 	return a.Svc.LookupIP(c.Request.Context(), rawIP, values.Bool("remote", true), self, service.ClientIP(c.Request))
 }
 
@@ -32,6 +34,7 @@ func (a *API) IPv6Lookup(_ *gin.Context, values param.Values) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	// ClampInt 把越界的子网前缀收敛回 [0, 128] 而不是报错，与前端滑杆行为一致
 	return a.Svc.IPv6Lookup(input, values.ClampInt("prefix", 64, 0, 128))
 }
 
@@ -83,6 +86,7 @@ func (a *API) HTTPHeaderLookup(c *gin.Context, values param.Values) (any, error)
 		return nil, err
 	}
 	method := strings.ToUpper(values.String("method", "GET"))
+	// 只允许 GET/HEAD：本接口只读取响应头，其他方法可能对目标产生副作用
 	if method != "GET" && method != "HEAD" {
 		method = "GET"
 	}
@@ -92,10 +96,12 @@ func (a *API) HTTPHeaderLookup(c *gin.Context, values param.Values) (any, error)
 // UserAgentParse 解析 UA 字符串；useCurrent 为真时取本次请求的 UA。
 func (a *API) UserAgentParse(c *gin.Context, values param.Values) (any, error) {
 	ua := strings.TrimSpace(values.String("ua", ""))
+	// useCurrent 优先：勾选「使用当前浏览器 UA」时忽略手工输入的 ua
 	if values.Bool("useCurrent", true) || ua == "" {
 		ua = c.Request.UserAgent()
 	}
 	if ua == "" {
+		// 请求本身没有 UA 时退回用户输入，保证解析输入不为空
 		ua = values.String("ua", "")
 	}
 	return a.Svc.ParseUserAgent(ua), nil
@@ -104,6 +110,7 @@ func (a *API) UserAgentParse(c *gin.Context, values param.Values) (any, error) {
 // MACAddressLookup 查询/转换或随机生成 MAC 地址。
 func (a *API) MACAddressLookup(_ *gin.Context, values param.Values) (any, error) {
 	style := values.String("style", "colon")
+	// mode 决定分支：generate 随机生成 MAC，lookup 解析已有 MAC 并查厂商
 	if values.String("mode", "lookup") == "generate" {
 		return a.Svc.MACGenerate(style, values.ClampInt("count", 5, 1, 50),
 			values.Bool("locallyAdministered", false), values.Bool("multicast", false))
@@ -117,6 +124,7 @@ func (a *API) MACAddressLookup(_ *gin.Context, values param.Values) (any, error)
 
 // PortLookup 查询端口用途。
 func (a *API) PortLookup(_ *gin.Context, values param.Values) (any, error) {
+	// 关键词先转小写，与 SQL 侧 LOWER() 匹配规则保持一致
 	rows, matched, total, err := a.Svc.Store.SearchPorts(
 		strings.TrimSpace(strings.ToLower(values.String("keyword", ""))),
 		values.String("range", "all"),
@@ -124,6 +132,7 @@ func (a *API) PortLookup(_ *gin.Context, values param.Values) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	// data 顶层 key 固定为 table / stats，与前端 results 声明一致
 	return gin.H{
 		"table": rows,
 		"stats": portStats(matched, total),
@@ -141,6 +150,7 @@ func (a *API) SSLCertCheck(c *gin.Context, values param.Values) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	// 前端以毫秒传超时，这里收敛到 [1000, 20000] 后再换算成 time.Duration
 	timeout := time.Duration(values.ClampInt("timeout", 5000, 1000, 20000)) * time.Millisecond
 	return a.Svc.CheckSSL(c.Request.Context(), rawURL, timeout)
 }

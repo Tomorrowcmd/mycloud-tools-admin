@@ -1,3 +1,4 @@
+// Package router 组装 gin 引擎：注册中间件与兜底路由，并把工具接口双挂载到 /api/v1 与 /v1。
 package router
 
 import (
@@ -16,11 +17,17 @@ func New(cfg *config.Config, st *store.Store, api *handler.API) *gin.Engine {
 	engine := gin.New()
 	// 开启后，路径匹配但方法不匹配的请求走 NoMethod，能给出「不支持 xxx 方法」的提示。
 	engine.HandleMethodNotAllowed = true
+	// 中间件注册顺序即执行顺序：
+	// Recovery 必须最先注册（最外层），才能兜住后续所有中间件与 handler 的 panic；
+	// Access 在 Next 返回后才记录耗时，能覆盖完整处理链路；
+	// CORS 在业务逻辑之前短路预检请求；
+	// Usage 最后注册，Next 之后拿到最终响应码，据此决定是否计数。
 	engine.Use(middleware.Recovery())
 	engine.Use(middleware.Access(cfg.AccessLog))
 	engine.Use(middleware.CORS(cfg.AllowOrigins))
 	engine.Use(middleware.Usage(st, cfg.RecordUsage))
 
+	// 未匹配的请求统一返回业务信封格式的 404/405，而不是 gin 默认的空响应。
 	engine.NoRoute(handler.NotFound)
 	engine.NoMethod(handler.MethodNotAllowed)
 

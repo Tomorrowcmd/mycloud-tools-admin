@@ -1,3 +1,4 @@
+// Package config 集中管理全部运行期配置，所有配置项均可通过环境变量覆盖。
 package config
 
 import (
@@ -40,10 +41,12 @@ type Config struct {
 	AllowPrivateTargets bool
 }
 
+// Load 读取环境变量组装配置，未设置的项使用默认值。
 func Load() *Config {
 	tz := envString("APP_TIMEZONE", "Asia/Shanghai")
 	loc, err := time.LoadLocation(tz)
 	if err != nil {
+		// 时区库不可用（如精简镜像缺少 tzdata）时兜底为固定东八区，保证时间输出一致。
 		loc = time.FixedZone("CST", 8*3600)
 	}
 
@@ -65,6 +68,7 @@ func Load() *Config {
 	}
 }
 
+// envString 读取字符串环境变量，为空时返回默认值。
 func envString(key, def string) string {
 	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
 		return v
@@ -72,6 +76,7 @@ func envString(key, def string) string {
 	return def
 }
 
+// envBool 读取布尔环境变量，为空或解析失败时返回默认值。
 func envBool(key string, def bool) bool {
 	v := strings.TrimSpace(os.Getenv(key))
 	if v == "" {
@@ -84,6 +89,7 @@ func envBool(key string, def bool) bool {
 	return parsed
 }
 
+// envDuration 读取时长环境变量，兼容 Go duration 写法与纯秒数写法。
 func envDuration(key string, def time.Duration) time.Duration {
 	v := strings.TrimSpace(os.Getenv(key))
 	if v == "" {
@@ -99,6 +105,7 @@ func envDuration(key string, def time.Duration) time.Duration {
 	return def
 }
 
+// envList 读取逗号分隔的列表环境变量，自动去除空白并丢弃空项。
 func envList(key, def string) []string {
 	v := envString(key, def)
 	parts := strings.Split(v, ",")

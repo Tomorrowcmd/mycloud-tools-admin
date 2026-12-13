@@ -21,9 +21,11 @@ func (s *Services) GenerateRSAKey(bits int, usage, hash string) (map[string]any,
 	if bits < 2048 || bits > 4096 {
 		return nil, resp.OutOfRange("密钥长度需在 2048-4096 之间，当前 %d", bits)
 	}
+	// Web Crypto 要求密钥长度为 8 的倍数（按字节对齐），后端保持一致校验
 	if bits%8 != 0 {
 		return nil, resp.BadParam("密钥长度需为 8 的倍数，当前 %d", bits)
 	}
+	// 用途仅 sign / encrypt 两种，非 sign 的输入一律按加密处理
 	usage = strings.ToLower(strings.TrimSpace(usage))
 	if usage != "sign" {
 		usage = "encrypt"
@@ -35,6 +37,7 @@ func (s *Services) GenerateRSAKey(bits int, usage, hash string) (map[string]any,
 		return nil, resp.Internal(err)
 	}
 
+	// 公钥按 X.509 SPKI、私钥按 PKCS#8 编码，与前端 Web Crypto 的导出格式一致
 	spki, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
 	if err != nil {
 		return nil, resp.Internal(err)
@@ -51,6 +54,7 @@ func (s *Services) GenerateRSAKey(bits int, usage, hash string) (map[string]any,
 		return nil, resp.Internal(err)
 	}
 
+	// 指纹取公钥 DER 的 SHA-256，便于跨格式比对同一把密钥
 	fingerprint := sha256.Sum256(spki)
 	info := resp.NewKV()
 	info.Set("算法", algorithm)
@@ -73,6 +77,7 @@ func (s *Services) GenerateRSAKey(bits int, usage, hash string) (map[string]any,
 	}, nil
 }
 
+// normalizeHash 归一化摘要算法名，仅接受 SHA-256/384/512，其余输入默认 SHA-256。
 func normalizeHash(hash string) string {
 	switch strings.ToUpper(strings.TrimSpace(hash)) {
 	case "SHA-384":
@@ -84,8 +89,10 @@ func normalizeHash(hash string) string {
 	}
 }
 
+// rsaAlgorithmNames 按用途与摘要算法映射出 Web Crypto 算法名、key_ops 与 JWK alg 标识。
 func rsaAlgorithmNames(usage, hash string) (algorithm string, usages []string, alg string) {
 	if usage == "sign" {
+		// 签名走 RSASSA-PKCS1-v1_5，alg 命名为 RS256/384/512（JWA 约定）
 		switch hash {
 		case "SHA-384":
 			return "RSASSA-PKCS1-v1_5", []string{"sign", "verify"}, "RS384"
@@ -95,6 +102,7 @@ func rsaAlgorithmNames(usage, hash string) (algorithm string, usages []string, a
 			return "RSASSA-PKCS1-v1_5", []string{"sign", "verify"}, "RS256"
 		}
 	}
+	// 加密走 RSA-OAEP，alg 命名带摘要长度后缀
 	switch hash {
 	case "SHA-384":
 		return "RSA-OAEP", []string{"encrypt", "decrypt"}, "RSA-OAEP-384"
@@ -120,10 +128,12 @@ func buildJWK(public *rsa.PublicKey, alg, usage string, usages []string) map[str
 		jwk["use"] = "enc"
 	}
 	jwk["key_ops"] = usages
+	// ext=true 表示密钥可导出，与前端 generateKey 的 extractable 一致
 	jwk["ext"] = true
 	return jwk
 }
 
+// pemBlock 将 DER 字节封装为带类型标签的 PEM 文本块。
 func pemBlock(kind string, der []byte) string {
 	return string(pem.EncodeToMemory(&pem.Block{Type: kind, Bytes: der}))
 }

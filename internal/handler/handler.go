@@ -19,6 +19,7 @@ type API struct {
 	Svc *service.Services
 }
 
+// New 创建汇集全部接口依赖的 API 实例。
 func New(cfg *config.Config, svc *service.Services) *API {
 	return &API{Cfg: cfg, Svc: svc}
 }
@@ -35,18 +36,23 @@ func (a *API) Post(action Action) gin.HandlerFunc {
 	return a.wrap(param.FromJSON, action)
 }
 
+// wrap 是 Get/Post 的统一处理模板：解析参数 → 执行 Action → 按统一信封写响应，
+// 各接口因此不必重复错误处理逻辑。
 func (a *API) wrap(parse func(*gin.Context) (param.Values, error), action Action) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		values, err := parse(c)
 		if err != nil {
+			// 参数解析失败：由 resp.From 转成业务错误码（如缺参 40001），按统一信封返回
 			resp.Fail(c, resp.From(err))
 			return
 		}
 		data, err := action(c, values)
 		if err != nil {
+			// 业务失败：HTTP 状态码与错误码由错误本身决定，保证成功/失败响应结构一致
 			resp.Fail(c, resp.From(err))
 			return
 		}
+		// 成功：包成 {code: 0, message: "ok", data} 信封；data 的顶层 key 必须与前端 results 声明一致
 		resp.OK(c, data)
 	}
 }

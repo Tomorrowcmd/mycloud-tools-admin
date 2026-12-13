@@ -39,6 +39,7 @@ func (s *Services) CurrentTimestamp(clientMs int64) map[string]any {
 	return result
 }
 
+// formatUTCOffset 把秒级时区偏移格式化为 ±HH:MM 文案。
 func formatUTCOffset(seconds int) string {
 	sign := "+"
 	if seconds < 0 {
@@ -48,6 +49,7 @@ func formatUTCOffset(seconds int) string {
 	return fmt.Sprintf("%s%02d:%02d", sign, seconds/3600, (seconds%3600)/60)
 }
 
+// describeOffset 生成人类可读的校时偏差描述，按量级选择毫秒 / 秒 / 分秒。
 func describeOffset(offsetMs int64) string {
 	absolute := offsetMs
 	if absolute < 0 {
@@ -63,7 +65,9 @@ func describeOffset(offsetMs int64) string {
 	return fmt.Sprintf("客户端%s服务端 %d 分 %d 秒", direction(offsetMs), seconds/60, seconds%60)
 }
 
+// direction 根据偏差符号返回客户端相对服务端的方向词。
 func direction(offsetMs int64) string {
+	// 偏差 = 服务端时间 − 客户端时间：非负说明客户端时间落后
 	if offsetMs >= 0 {
 		return "慢于"
 	}
@@ -99,6 +103,8 @@ func (s *Services) Holidays(year int, keyword string, onlyStatutory bool) (map[s
 	keyword = strings.TrimSpace(keyword)
 	today := startOfDay(s.Now())
 
+	// 逐条过滤：onlyStatutory 只保留法定假日，keyword 匹配节日名或日期；
+	// Statutory 用于区分国务院规定的法定假日与因调休产生的放假日
 	rows := make([]map[string]any, 0, len(list))
 	for _, item := range list {
 		if onlyStatutory && !item.Statutory {
@@ -150,6 +156,7 @@ func (s *Services) WorkdayCheck(date string) (map[string]any, error) {
 	}
 	key := day.Format("2006-01-02")
 
+	// 调休上班日来自 SQLite workday_swap 表（因调休而需要上班的周末日期）
 	isSwap := containsString(swaps, key)
 	var holidayName string
 	statutory := false
@@ -164,6 +171,8 @@ func (s *Services) WorkdayCheck(date string) (map[string]any, error) {
 	weekend := day.Weekday() == time.Saturday || day.Weekday() == time.Sunday
 	workday := true
 	reason := "工作日"
+	// 判定优先级：调休上班 > 周末 > 节假日。
+	// 调休上班日本身落在周末，必须先于周末判定，否则会被误判为休息日
 	switch {
 	case isSwap:
 		reason = "调休上班日（周末需上班）"
@@ -183,11 +192,13 @@ func (s *Services) WorkdayCheck(date string) (map[string]any, error) {
 	if holidayName != "" {
 		info.Set("节日", holidayName)
 	}
+	// 数据库缺该年份数据时降级：只按周末规则判定，并在文案中如实说明
 	info.Set("数据来源", ternary(len(list) > 0, fmt.Sprintf("SQLite（%d 年共 %d 条安排）", year, len(list)), "该年份暂无放假安排数据，仅按周末判定"))
 
 	return map[string]any{"workday": workday, "info": info}, nil
 }
 
+// containsString 判断字符串切片中是否包含指定值。
 func containsString(list []string, want string) bool {
 	for _, item := range list {
 		if item == want {
@@ -197,10 +208,12 @@ func containsString(list []string, want string) bool {
 	return false
 }
 
+// startOfDay 归零到当天零点，保证后续按整天计算日期差。
 func startOfDay(t time.Time) time.Time {
 	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
 }
 
+// parseDay 按 yyyy-MM-dd 解析日期；解析失败时退回今天，避免单条脏数据导致整体报错。
 func parseDay(text string, location *time.Location) time.Time {
 	if parsed, err := time.ParseInLocation("2006-01-02", text, location); err == nil {
 		return parsed
@@ -208,6 +221,7 @@ func parseDay(text string, location *time.Location) time.Time {
 	return time.Now().In(location)
 }
 
+// distanceText 生成目标日期相对今天的距离文案（今天 / N 天后 / N 天前）。
 func distanceText(date, today time.Time) string {
 	days := int(date.Sub(today).Hours() / 24)
 	switch {
@@ -220,6 +234,7 @@ func distanceText(date, today time.Time) string {
 	}
 }
 
+// joinInts 把年份列表拼成顿号分隔的文案，空列表返回"无"。
 func joinInts(values []int) string {
 	if len(values) == 0 {
 		return "无"

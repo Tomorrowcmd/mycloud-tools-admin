@@ -1,3 +1,4 @@
+// Package param 把 GET/POST 入参统一收敛为 Values，并按与前端一致的语义做类型强转。
 package param
 
 import (
@@ -21,7 +22,10 @@ type Values map[string]any
 // maxBodyBytes 限制请求体大小，避免超大 payload 打爆内存。
 const maxBodyBytes = 4 << 20
 
+// trueTexts 列出视为真的文本写法，含中文「是」。
 var trueTexts = map[string]struct{}{"true": {}, "1": {}, "yes": {}, "y": {}, "on": {}, "是": {}}
+
+// falseTexts 列出视为假的文本写法，含中文「否」。
 var falseTexts = map[string]struct{}{"false": {}, "0": {}, "no": {}, "n": {}, "off": {}, "否": {}}
 
 // FromQuery 把全部 query 参数收进 Values。
@@ -29,6 +33,7 @@ func FromQuery(c *gin.Context) Values {
 	query := c.Request.URL.Query()
 	values := make(Values, len(query))
 	for key, list := range query {
+		// 同名参数只出现一次时存字符串，多次出现才存数组，与前端取值语义保持一致。
 		if len(list) == 1 {
 			values[key] = list[0]
 			continue
@@ -93,6 +98,7 @@ func (v Values) Float(key string, def float64) float64 {
 	}
 	switch value := raw.(type) {
 	case float64:
+		// NaN / Inf 不是合法业务数值，回退默认值。
 		if math.IsNaN(value) || math.IsInf(value, 0) {
 			return def
 		}
@@ -227,6 +233,7 @@ func (v Values) RequireNumber(key, label string) (float64, error) {
 			return 0, resp.MissingParam(label)
 		}
 	}
+	// 用 NaN 作为「解析失败」的哨兵值，与合法的 0 区分开。
 	parsed := v.Float(key, math.NaN())
 	if math.IsNaN(parsed) {
 		return 0, resp.BadParam("%s必须是有效数字", label)
@@ -234,6 +241,7 @@ func (v Values) RequireNumber(key, label string) (float64, error) {
 	return parsed, nil
 }
 
+// clamp 把整数限制在 [min, max] 区间内。
 func clamp(value, min, max int) int {
 	if value < min {
 		return min

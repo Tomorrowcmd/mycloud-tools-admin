@@ -1,3 +1,4 @@
+// Package middleware 提供 gin 中间件：异常恢复、访问日志、跨域与工具调用统计。
 package middleware
 
 import (
@@ -18,11 +19,13 @@ import (
 // 4xx/5xx 用 [err] 前缀，方便在长日志里一眼捞出来。
 func Access(enabled bool) gin.HandlerFunc {
 	if !enabled {
+		// 关闭日志时直接返回直通闭包，避免每次请求再做判断。
 		return func(c *gin.Context) { c.Next() }
 	}
 	return func(c *gin.Context) {
 		started := time.Now()
 		c.Next()
+		// 微秒换算成毫秒，日志里保留一位小数。
 		cost := float64(time.Since(started).Microseconds()) / 1000
 
 		path := c.Request.URL.Path

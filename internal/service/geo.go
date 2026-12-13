@@ -18,6 +18,7 @@ import (
 // geoProvider 归属地上游，与前端本地模式使用同一个数据源，保证两种模式口径一致。
 const geoProvider = "https://ipwho.is/"
 
+// geoResponse 是 ipwho.is 接口的响应结构；可能缺失的字段用指针区分。
 type geoResponse struct {
 	Success     *bool  `json:"success"`
 	Message     string `json:"message"`
@@ -72,6 +73,7 @@ func (s *Services) LookupIP(ctx context.Context, rawIP string, remote, self bool
 
 	address := parsed.String()
 	info := resp.NewKV()
+	// IPv4 额外给进制转换、反解域名等本地分析；IPv6 则做展开/压缩形式互转
 	if v4 := parsed.To4(); v4 != nil {
 		analysis, err := netx.AnalyzeIPv4(address)
 		if err != nil {
@@ -123,6 +125,7 @@ func (s *Services) LookupIP(ctx context.Context, rawIP string, remote, self bool
 
 // fetchGeo 先读 SQLite 缓存，未命中再请求上游并写回，避免重复调用第三方接口。
 func (s *Services) fetchGeo(ctx context.Context, address string) (*geoResponse, string, error) {
+	// 缓存是否过期由 Store 按 GeoTTL 判定，命中则直接返回，不再请求上游
 	if cached, _, ok, err := s.Store.LoadGeoCache(address, s.Cfg.GeoTTL); err == nil && ok {
 		var data geoResponse
 		if jsonErr := json.Unmarshal(cached, &data); jsonErr == nil {
@@ -158,6 +161,7 @@ func (s *Services) fetchGeo(ctx context.Context, address string) (*geoResponse, 
 	if err = json.Unmarshal(payload, &data); err != nil {
 		return nil, "", fmt.Errorf("上游返回内容无法解析：%w", err)
 	}
+	// ipwho.is 对查不到的 IP 返回 200 + success=false，需要显式判断
 	if data.Success != nil && !*data.Success {
 		return nil, "", fmt.Errorf("%s", orDefault(data.Message, "上游拒绝了该查询"))
 	}
@@ -168,6 +172,7 @@ func (s *Services) fetchGeo(ctx context.Context, address string) (*geoResponse, 
 	return &data, "ipwho.is（实时）", nil
 }
 
+// fillGeo 把上游归属地数据填入展示 KV，缺失字段统一用 "-" 兜底。
 func fillGeo(geo *resp.KV, data *geoResponse, source string) {
 	geo.Set("国家/地区", fmt.Sprintf("%s %s", orDefault(data.Country, "-"), data.CountryCode))
 	geo.Set("省份/城市", fmt.Sprintf("%s / %s", orDefault(data.Region, "-"), orDefault(data.City, "-")))
@@ -195,6 +200,7 @@ func fillGeo(geo *resp.KV, data *geoResponse, source string) {
 	geo.Set("数据来源", source)
 }
 
+// anyText 把上游 JSON 中数值/字符串混杂的字段统一转成展示文本。
 func anyText(value any) string {
 	switch typed := value.(type) {
 	case nil:
@@ -208,6 +214,7 @@ func anyText(value any) string {
 	}
 }
 
+// stripAddressPrefix 从 URL 或带端口的地址中提取纯 IP，兼容 IPv6 的方括号写法。
 func stripAddressPrefix(input string) string {
 	text := input
 	if index := strings.Index(text, "://"); index >= 0 {
@@ -223,6 +230,7 @@ func stripAddressPrefix(input string) string {
 	return strings.Trim(text, "[]")
 }
 
+// ipv4MappedText 输出 IPv4 地址的 IPv4 映射 IPv6 形式。
 func ipv4MappedText(ip net.IP) string {
 	if v4 := ip.To4(); v4 != nil {
 		return "::ffff:" + v4.String()

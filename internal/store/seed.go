@@ -37,6 +37,7 @@ func (s *Store) seed() error {
 		if err != nil {
 			return fmt.Errorf("检查 %s 数据量失败: %w", step.table, err)
 		}
+		// 幂等判断：表非空则跳过，重启不会覆盖用户手工维护或导入过的数据
 		if total > 0 {
 			continue
 		}
@@ -44,12 +45,14 @@ func (s *Store) seed() error {
 		if err != nil {
 			return fmt.Errorf("读取种子数据 %s 失败: %w", step.file, err)
 		}
+		// 整表导入放在一个事务里，失败整体回滚，不会留下半份种子数据
 		if err := s.inTx(func(tx *sql.Tx) error { return step.load(tx, rows) }); err != nil {
 			return fmt.Errorf("导入 %s 失败: %w", step.table, err)
 		}
 		log.Printf("[store] 初始化 %s：%d 条", step.table, len(rows))
 	}
 
+	// 外部 IEEE / IANA 全量数据为可选导入，失败仅记日志，不阻塞启动
 	if s.cfg.OuiFile != "" {
 		imported, err := s.ImportOuiFile(s.cfg.OuiFile)
 		if err != nil {
@@ -69,6 +72,7 @@ func (s *Store) seed() error {
 	return nil
 }
 
+// inTx 在事务中执行 fn，出错回滚、成功提交。
 func (s *Store) inTx(fn func(*sql.Tx) error) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -90,6 +94,7 @@ func (s *Store) ImportOuiFile(path string) (int, error) {
 	prefixIdx, vendorIdx := detectOuiColumns(header)
 	inserted := 0
 	err = s.inTx(func(tx *sql.Tx) error {
+		// upsert：前缀重复时用新文件覆盖 builtin 数据；strftime('%s','now') 以 Unix 秒记录导入时间
 		stmt, err := tx.Prepare(`INSERT INTO oui_vendor (prefix, vendor, source, imported_at)
 			VALUES (?, ?, ?, strftime('%s','now'))
 			ON CONFLICT(prefix) DO UPDATE SET vendor = excluded.vendor, source = excluded.source, imported_at = excluded.imported_at`)
@@ -101,6 +106,7 @@ func (s *Store) ImportOuiFile(path string) (int, error) {
 			prefix := field(row, prefixIdx)
 			vendor := strings.TrimSpace(field(row, vendorIdx))
 			prefix = normalizeOuiPrefix(prefix)
+			// 前缀或厂商名缺失的行跳过；source 记录来源文件名，便于追溯数据出处
 			if prefix == "" || vendor == "" {
 				continue
 			}
@@ -127,6 +133,7 @@ func (s *Store) ImportPortFile(path string) (int, error) {
 	portIdx := indexIgnoreCase(header, "Port Number")
 	transportIdx := indexIgnoreCase(header, "Transport Protocol")
 	descIdx := indexIgnoreCase(header, "Description")
+	// 按表头名定位列而不是写死列序号，容忍 IANA 文件格式微调
 	if serviceIdx < 0 || portIdx < 0 {
 		return 0, errors.New("文件缺少 Service Name 或 Port Number 列，请确认是 IANA 官方 CSV")
 	}
@@ -145,12 +152,14 @@ func (s *Store) ImportPortFile(path string) (int, error) {
 			if portText == "" || service == "" {
 				continue
 			}
+			// IANA 文件里存在 "1024-65535" 这类区间描述，非法端口号的行直接跳过
 			port, convErr := strconv.Atoi(portText)
 			if convErr != nil || port < 0 || port > 65535 {
 				continue
 			}
 			protocol := strings.ToUpper(strings.TrimSpace(field(row, transportIdx)))
 			if protocol == "" {
+				// 协议缺失时默认 TCP，与内置种子数据口径一致
 				protocol = "TCP"
 			}
 			description := strings.TrimSpace(field(row, descIdx))
@@ -167,6 +176,7 @@ func (s *Store) ImportPortFile(path string) (int, error) {
 	return inserted, nil
 }
 
+// detectOuiColumns 从表头识别前缀/厂商列下标；找不到时退化为自定义两列格式（第 0、1 列）。
 func detectOuiColumns(header []string) (prefixIdx, vendorIdx int) {
 	if idx := indexIgnoreCase(header, "Assignment"); idx >= 0 {
 		prefixIdx = idx
@@ -183,6 +193,7 @@ func detectOuiColumns(header []string) (prefixIdx, vendorIdx int) {
 	return prefixIdx, vendorIdx
 }
 
+// normalizeOuiPrefix 去掉十六进制以外的字符并统一大写，取前 6 位（24 位 OUI）作为查询键。
 func normalizeOuiPrefix(text string) string {
 	var builder strings.Builder
 	for _, r := range strings.ToUpper(strings.TrimSpace(text)) {
@@ -197,6 +208,7 @@ func normalizeOuiPrefix(text string) string {
 	return clean[:6]
 }
 
+// readEmbeddedCSV 读取内嵌在二进制中的种子 CSV（已去掉表头行）。
 func readEmbeddedCSV(name string) ([][]string, error) {
 	file, err := data.SeedFS.Open(name)
 	if err != nil {
@@ -206,6 +218,7 @@ func readEmbeddedCSV(name string) ([][]string, error) {
 	return parseCSV(file)
 }
 
+// readCSVFile 读取外部 CSV 文件，表头与数据行分开返回。
 func readCSVFile(path string) (header []string, rows [][]string, err error) {
 	file, err := os.Open(path)
 	if err != nil {
@@ -214,6 +227,7 @@ func readCSVFile(path string) (header []string, rows [][]string, err error) {
 	defer file.Close()
 
 	reader := csv.NewReader(file)
+	// 外部文件质量不可控：允许每行列数不一致、容忍不规范的引号
 	reader.FieldsPerRecord = -1
 	reader.LazyQuotes = true
 
@@ -234,8 +248,10 @@ func readCSVFile(path string) (header []string, rows [][]string, err error) {
 	return header, rows, nil
 }
 
+// parseCSV 解析内嵌种子的 CSV 内容，跳过表头行后返回数据行。
 func parseCSV(r io.Reader) ([][]string, error) {
 	reader := csv.NewReader(r)
+	// 同样容忍列数不齐与不规范引号，避免个别种子行格式问题导致整体导入失败
 	reader.FieldsPerRecord = -1
 	reader.LazyQuotes = true
 
@@ -250,6 +266,7 @@ func parseCSV(r io.Reader) ([][]string, error) {
 	return records[1:], nil
 }
 
+// field 按下标安全取列，越界返回空串，调用方无需判空。
 func field(row []string, index int) string {
 	if index < 0 || index >= len(row) {
 		return ""
@@ -257,6 +274,7 @@ func field(row []string, index int) string {
 	return row[index]
 }
 
+// indexIgnoreCase 忽略大小写与首尾空白查找列下标，未找到返回 -1。
 func indexIgnoreCase(header []string, name string) int {
 	for i, column := range header {
 		if strings.EqualFold(strings.TrimSpace(column), name) {
@@ -266,6 +284,7 @@ func indexIgnoreCase(header []string, name string) int {
 	return -1
 }
 
+// filepathBase 从路径中提取文件名，同时兼容 / 与 \ 两种分隔符。
 func filepathBase(path string) string {
 	if idx := strings.LastIndexAny(path, `/\`); idx >= 0 {
 		return path[idx+1:]
@@ -273,6 +292,7 @@ func filepathBase(path string) string {
 	return path
 }
 
+// loadHTTPStatus 把 http_status.csv 导入 http_status 表，状态码非法的行跳过。
 func loadHTTPStatus(tx *sql.Tx, rows [][]string) error {
 	stmt, err := tx.Prepare(`INSERT OR REPLACE INTO http_status (code, phrase, chinese, detail) VALUES (?, ?, ?, ?)`)
 	if err != nil {
@@ -291,6 +311,7 @@ func loadHTTPStatus(tx *sql.Tx, rows [][]string) error {
 	return nil
 }
 
+// loadMIMEType 把 mime_type.csv 导入 mime_type 表，扩展名统一转小写、去重存储。
 func loadMIMEType(tx *sql.Tx, rows [][]string) error {
 	stmt, err := tx.Prepare(`INSERT OR REPLACE INTO mime_type (ext, mime, descr) VALUES (?, ?, ?)`)
 	if err != nil {
@@ -309,6 +330,7 @@ func loadMIMEType(tx *sql.Tx, rows [][]string) error {
 	return nil
 }
 
+// loadPortInfo 把内置 port_info.csv 导入 port_info 表，端口号非法的行跳过。
 func loadPortInfo(tx *sql.Tx, rows [][]string) error {
 	stmt, err := tx.Prepare(`INSERT OR REPLACE INTO port_info (port, protocol, service, description) VALUES (?, ?, ?, ?)`)
 	if err != nil {
@@ -327,6 +349,7 @@ func loadPortInfo(tx *sql.Tx, rows [][]string) error {
 	return nil
 }
 
+// loadHoliday 把 holiday.csv 导入 holiday 表；年份从日期前 4 位推导，便于按年查询。
 func loadHoliday(tx *sql.Tx, rows [][]string) error {
 	stmt, err := tx.Prepare(`INSERT OR REPLACE INTO holiday (date, year, name, statutory) VALUES (?, ?, ?, ?)`)
 	if err != nil {
@@ -353,6 +376,7 @@ func loadHoliday(tx *sql.Tx, rows [][]string) error {
 	return nil
 }
 
+// loadWorkdaySwap 把 workday_swap.csv（调休上班日）导入 workday_swap 表。
 func loadWorkdaySwap(tx *sql.Tx, rows [][]string) error {
 	stmt, err := tx.Prepare(`INSERT OR REPLACE INTO workday_swap (date, year) VALUES (?, ?)`)
 	if err != nil {
@@ -375,6 +399,7 @@ func loadWorkdaySwap(tx *sql.Tx, rows [][]string) error {
 	return nil
 }
 
+// loadTaxBracket 把 tax_bracket.csv 导入 tax_bracket 表；上限列为空时以 NULL 存储表示无上限。
 func loadTaxBracket(tx *sql.Tx, rows [][]string) error {
 	stmt, err := tx.Prepare(`INSERT OR REPLACE INTO tax_bracket (scope, seq, min_amount, max_amount, rate, deduction) VALUES (?, ?, ?, ?, ?, ?)`)
 	if err != nil {
@@ -391,6 +416,7 @@ func loadTaxBracket(tx *sql.Tx, rows [][]string) error {
 		rate, _ := strconv.ParseFloat(strings.TrimSpace(field(row, 4)), 64)
 		deduction, _ := strconv.ParseFloat(strings.TrimSpace(field(row, 5)), 64)
 
+		// 上限为空保持 nil，写入数据库即 NULL，与 Bracket.Max == nil 的语义对应
 		var max any
 		if text := strings.TrimSpace(field(row, 3)); text != "" {
 			parsed, err := strconv.ParseFloat(text, 64)
@@ -406,6 +432,7 @@ func loadTaxBracket(tx *sql.Tx, rows [][]string) error {
 	return nil
 }
 
+// loadCurrency 把 currency.csv 导入 currency 表；cny 列是对人民币的兜底汇率，实时汇率不可用时使用。
 func loadCurrency(tx *sql.Tx, rows [][]string) error {
 	stmt, err := tx.Prepare(`INSERT OR REPLACE INTO currency (code, name, symbol, cny) VALUES (?, ?, ?, ?)`)
 	if err != nil {
@@ -428,6 +455,7 @@ func loadCurrency(tx *sql.Tx, rows [][]string) error {
 	return nil
 }
 
+// loadOui 把内置 oui.csv 导入 oui_vendor 表，source 标记为 builtin。
 func loadOui(tx *sql.Tx, rows [][]string) error {
 	stmt, err := tx.Prepare(`INSERT OR REPLACE INTO oui_vendor (prefix, vendor, source) VALUES (?, ?, 'builtin')`)
 	if err != nil {

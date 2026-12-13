@@ -14,12 +14,15 @@ import (
 	"mycloud-tools-admin/internal/resp"
 )
 
+// ICMP 协议号（IPv4 为 1、IPv6 为 58）与 Echo 载荷文本；
+// 固定载荷用于辨认自己发出的回包。
 const (
 	icmpProtocolIPv4 = 1
 	icmpProtocolIPv6 = 58
 	echoPayloadText  = "cloudtools-ping"
 )
 
+// pingProbe 描述一次探测所用的模式、网络类型与协议号。
 type pingProbe struct {
 	mode     string // ICMP（特权） / ICMP（UDP） / TCP 连接
 	network  string // ip4:icmp / udp4 / ip6:icmp / udp6
@@ -65,6 +68,7 @@ func (s *Services) Ping(ctx context.Context, target string, count, interval, tim
 	return result, nil
 }
 
+// resolvePingTarget 把目标解析成单个 IP 地址，优先返回 IPv4。
 func (s *Services) resolvePingTarget(ctx context.Context, host string) (string, bool, error) {
 	if ip := net.ParseIP(host); ip != nil {
 		return ip.String(), ip.To4() == nil, nil
@@ -96,6 +100,7 @@ func (s *Services) resolvePingTarget(ctx context.Context, host string) (string, 
 	return "", false, resp.BadParam("目标地址 %s 未解析到可用 IP", host)
 }
 
+// pickProbe 按 IP 版本选择特权 ICMP 探测参数。
 func pickProbe(isV6 bool) pingProbe {
 	if isV6 {
 		return pingProbe{mode: "ICMPv6（特权）", network: "ip6:icmp", protocol: icmpProtocolIPv6}
@@ -112,6 +117,7 @@ func tcpProbe(isV6 bool) pingProbe {
 	return pingProbe{mode: "TCP 连接", network: network}
 }
 
+// openICMP 先尝试特权原始套接字，失败后退回非特权 UDP ICMP 套接字。
 func openICMP(probe pingProbe) (*icmp.PacketConn, string, error) {
 	local := "0.0.0.0"
 	if probe.protocol == icmpProtocolIPv6 {
@@ -133,8 +139,11 @@ func openICMP(probe pingProbe) (*icmp.PacketConn, string, error) {
 	return udpConn, udpNetwork, nil
 }
 
+// runICMPPing 按指定次数与间隔循环发送 Echo 请求并统计结果。
 func (s *Services) runICMPPing(ctx context.Context, conn *icmp.PacketConn, probe pingProbe, host, ip string, count, interval int, deadline time.Duration) map[string]any {
+	// 用进程 PID 低 16 位作为 ICMP ID，便于在共享套接字上过滤他人的回包
 	id := os.Getpid() & 0xffff
+	// network 以 "ip" 开头说明是特权原始套接字，否则是非特权 UDP 套接字
 	privileged := strings.HasPrefix(probe.network, "ip")
 	latencies := make([]float64, 0, count)
 	ttls := make([]int, 0, count)
@@ -199,6 +208,7 @@ func sendEcho(
 	} else {
 		message.Type = ipv4.ICMPTypeEcho
 	}
+	// Marshal 会自动计算 ICMP 校验和，无需手工填写
 	packet, err := message.Marshal(nil)
 	if err != nil {
 		return -1, 0, "失败", err.Error()
@@ -206,6 +216,7 @@ func sendEcho(
 
 	var dst net.Addr = &net.IPAddr{IP: net.ParseIP(ip)}
 	if !privileged {
+		// 非特权（UDP）套接字的目标必须是 UDPAddr，否则发送报错
 		dst = &net.UDPAddr{IP: net.ParseIP(ip)}
 	}
 	if _, err = conn.WriteTo(packet, dst); err != nil {
@@ -230,12 +241,16 @@ func sendEcho(
 		}
 		payload := buffer[:length]
 		ttl := 0
+		// 特权套接字收到的是含 IP 头的原始报文，需剥掉 IP 头才能解析 ICMP（顺带取 TTL）；
+		// 非特权套接字由内核代剥，这里条件天然不成立
 		if probe.protocol == icmpProtocolIPv4 && length >= 20 && payload[0]&0xF0 == 0x40 {
 			if header, headerErr := ipv4.ParseHeader(payload); headerErr == nil {
 				ttl = header.TTL
 				payload = payload[header.Len:]
 			}
 		}
+		// 共享套接字上可能混有其他进程或其他主机的回包，
+		// 需要按报文类型、Echo ID 与 Seq 逐一匹配
 		reply, err := icmp.ParseMessage(probe.protocol, payload)
 		if err != nil {
 			continue
@@ -247,6 +262,7 @@ func sendEcho(
 		if !ok {
 			continue
 		}
+		// 非特权模式下内核会改写 Echo ID，无法用 ID 匹配，只能信任 Seq
 		if privileged && echo.ID != id {
 			continue
 		}
@@ -259,6 +275,7 @@ func sendEcho(
 	}
 }
 
+// isEchoReply 判断报文类型是否为对应协议族的 Echo Reply。
 func isEchoReply(kind icmp.Type, protocol int) bool {
 	if protocol == icmpProtocolIPv6 {
 		return kind == ipv6.ICMPTypeEchoReply
@@ -266,6 +283,7 @@ func isEchoReply(kind icmp.Type, protocol int) bool {
 	return kind == ipv4.ICMPTypeEchoReply
 }
 
+// isTimeoutErr 兼容各平台超时错误的不同表现形式。
 func isTimeoutErr(err error) bool {
 	if netErr, ok := err.(net.Error); ok && netErr.Timeout() {
 		return true
@@ -273,10 +291,13 @@ func isTimeoutErr(err error) bool {
 	return strings.Contains(err.Error(), "timeout") || strings.Contains(err.Error(), "deadline")
 }
 
+// runTCPPing 用 TCP 三次握手耗时近似网络时延，固定探测目标的 443 端口。
+// runTCPPing 用 TCP 三次握手耗时近似网络时延，固定探测目标的 443 端口。
 func (s *Services) runTCPPing(ctx context.Context, probe pingProbe, host, ip string, count, interval int, deadline time.Duration) map[string]any {
 	latencies := make([]float64, 0, count)
 	rows := make([]map[string]any, 0, count)
 	dialer := &net.Dialer{Timeout: deadline}
+	// 443 是绝大多数主机开放的端口，作为连通性探测目标
 	address := net.JoinHostPort(ip, "443")
 
 	for seq := 1; seq <= count; seq++ {
@@ -316,6 +337,7 @@ func (s *Services) runTCPPing(ctx context.Context, probe pingProbe, host, ip str
 	return buildPingResult(host, ip, probe.mode, count, rows, latencies, nil, "")
 }
 
+// buildPingResult 汇总各次探测结果，计算丢包率、延迟统计与平均 TTL。
 func buildPingResult(host, ip, mode string, count int, rows []map[string]any, latencies []float64, ttls []int, extraNote string) map[string]any {
 	success := len(latencies)
 	loss := 0.0
@@ -370,6 +392,7 @@ func buildPingResult(host, ip, mode string, count int, rows []map[string]any, la
 	return map[string]any{"summary": summary, "table": rows, "note": note}
 }
 
+// icmpNote 生成结果说明文本，包含 TTL 含义与跳数推断。
 func icmpNote(host, mode string, ttls []int) string {
 	var builder strings.Builder
 	fmt.Fprintf(&builder, "探测方式：%s\n", mode)
@@ -385,6 +408,7 @@ func icmpNote(host, mode string, ttls []int) string {
 	return builder.String()
 }
 
+// hopHint 按常见初始 TTL（64/128/255）反推路径跳数。
 func hopHint(ttl int) string {
 	switch {
 	case ttl <= 1:
@@ -398,6 +422,7 @@ func hopHint(ttl int) string {
 	}
 }
 
+// clampInt 把整数参数限制在 [min, max] 区间。
 func clampInt(value, min, max int) int {
 	if value < min {
 		return min

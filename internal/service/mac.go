@@ -31,6 +31,7 @@ func (s *Services) MACLookup(input, style string) (map[string]any, error) {
 		eui64Groups = append(eui64Groups, eui64[i:i+4])
 	}
 
+	// 前 3 字节（6 个十六进制字符）为 IEEE 分配的厂商前缀（OUI），据此查厂商
 	oui := clean[:6]
 	vendor, found, err := s.Store.LookupOui(oui)
 	if err != nil {
@@ -41,6 +42,7 @@ func (s *Services) MACLookup(input, style string) (map[string]any, error) {
 		vendorText = vendor
 	}
 
+	// 按 256 进制把 6 字节逐位累加，得到 MAC 的十进制数值表示
 	decimal := int64(0)
 	for _, b := range bytes {
 		decimal = decimal*256 + int64(b)
@@ -51,16 +53,19 @@ func (s *Services) MACLookup(input, style string) (map[string]any, error) {
 	info.Set("OUI前缀", fmt.Sprintf("%s:%s:%s", oui[0:2], oui[2:4], oui[4:6]))
 	info.Set("厂商", vendorText)
 	info.Set("NIC部分", clean[6:])
+	// 首字节 bit0 是 I/G 位：0 单播、1 组播
 	if firstByte&0x01 == 0 {
 		info.Set("单播/组播", "单播地址")
 	} else {
 		info.Set("单播/组播", "组播地址")
 	}
+	// 首字节 bit1 是 U/L 位：0 全球唯一（OUI 分配）、1 本地管理
 	if firstByte&0x02 == 0 {
 		info.Set("全局/本地", "全球唯一（OUI 分配）")
 	} else {
 		info.Set("全局/本地", "本地管理地址")
 	}
+	// 全 F 为以太网广播地址
 	if clean == "FFFFFFFFFFFF" {
 		info.Set("广播地址", "是")
 	} else {
@@ -68,6 +73,7 @@ func (s *Services) MACLookup(input, style string) (map[string]any, error) {
 	}
 	info.Set("十进制", strconv.FormatInt(decimal, 10))
 	info.Set("EUI64格式", strings.Join(eui64Groups, ":"))
+	// 链路本地地址展示：fe80:: 前缀拼接 EUI-64 的后两组（与前端结果一致）
 	info.Set("IPv6链路本地", "fe80::"+strings.Join(eui64Groups[2:], ":"))
 
 	return map[string]any{"list": list, "info": info}, nil
@@ -85,6 +91,7 @@ func (s *Services) MACGenerate(style string, count int, locallyAdministered, mul
 			return nil, resp.Internal(err)
 		}
 		first := buffer[0]
+		// 按需置位/清零首字节的组播位（bit0）与本地管理位（bit1），其余字节保持随机
 		if multicast {
 			first |= 0x01
 		} else {
