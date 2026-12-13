@@ -11,9 +11,10 @@ type Error struct {
 	HTTPStatus int
 	Code       int
 	Message    string
-	cause      error
+	cause      error // 触发本错误的底层错误，可为 nil。
 }
 
+// Error 实现 error 接口，带底层错误时一并输出，便于日志定位。
 func (e *Error) Error() string {
 	if e.cause != nil {
 		return fmt.Sprintf("%s: %v", e.Message, e.cause)
@@ -21,6 +22,7 @@ func (e *Error) Error() string {
 	return e.Message
 }
 
+// Unwrap 暴露底层错误，供 errors.Is / errors.As 链式判断。
 func (e *Error) Unwrap() error { return e.cause }
 
 // MissingParam 参数缺失，对应 40001。

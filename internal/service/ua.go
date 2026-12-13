@@ -37,6 +37,7 @@ func (s *Services) ParseUserAgent(ua string) map[string]any {
 	isBot := uaBot.MatchString(ua)
 
 	device := "桌面设备"
+	// 设备类型判定顺序：爬虫 > 平板 > 手机，均不命中则为桌面
 	switch {
 	case isBot:
 		device = "爬虫 / 机器人"
@@ -81,6 +82,7 @@ func (s *Services) ParseUserAgent(ua string) map[string]any {
 	return map[string]any{"summary": summary, "raw": ua}
 }
 
+// detectBrowser 识别浏览器及版本，匹配顺序与前端一致（特征强的标识优先）。
 func detectBrowser(ua string) (string, string) {
 	if match := uaEdge.FindStringSubmatch(ua); match != nil {
 		return "Microsoft Edge", match[1]
@@ -94,6 +96,7 @@ func detectBrowser(ua string) (string, string) {
 	if match := uaChrome.FindStringSubmatch(ua); match != nil {
 		return "Chrome", match[1]
 	}
+	// 真 Safari 的版本号在 Version/ 字段里；Chrome 系 UA 虽含 Safari 字样但没有 Version 与它的组合
 	if uaVersion.MatchString(ua) {
 		if match := uaVersion.FindStringSubmatch(ua); match != nil {
 			return "Safari", match[1]
@@ -108,8 +111,10 @@ func detectBrowser(ua string) (string, string) {
 	return "未知浏览器", ""
 }
 
+// detectEngine 识别渲染内核，按 Blink / WebKit / Gecko / Trident 顺序判定。
 func detectEngine(ua string) string {
 	switch {
+	// 带 AppleWebKit 且含 Chrome/Edg/OPR 标识的是 Blink（Chrome 系从 WebKit 分叉的内核）
 	case strings.Contains(ua, "AppleWebKit") && uaChromeOK.MatchString(ua):
 		return "Blink"
 	case strings.Contains(ua, "AppleWebKit"):
@@ -123,8 +128,10 @@ func detectEngine(ua string) string {
 	}
 }
 
+// detectOS 识别操作系统名称与版本号。
 func detectOS(ua string) string {
 	switch {
+	// Windows 11 的 UA 仍上报 NT 10.0，与 Win10 无法区分，故合并展示
 	case strings.Contains(ua, "Windows NT 10.0"):
 		return "Windows 10 / 11"
 	case strings.Contains(ua, "Windows NT 6.3"):

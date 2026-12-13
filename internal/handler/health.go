@@ -14,12 +14,14 @@ import (
 // Version 由构建时 -ldflags 注入，未注入时为 dev。
 var Version = "dev"
 
+// startedAt 记录进程启动时刻，用于计算健康检查页展示的持续运行时长。
 var startedAt = time.Now()
 
 // Health 供前端设置页的「测试后端连接」使用，必须返回 status = "ok"。
 func (a *API) Health(c *gin.Context, _ param.Values) (any, error) {
 	now := a.Svc.Now()
 
+	// data 的顶层 key 与前端设置页约定一致，勿随意改名
 	return gin.H{
 		"status":    "ok",
 		"service":   "mycloud-tools-admin",
@@ -35,6 +37,7 @@ func (a *API) Health(c *gin.Context, _ param.Values) (any, error) {
 	}, nil
 }
 
+// databaseStatus 组装数据库自检信息；查询失败只标记 db.ok = false，不影响整体健康响应。
 func (a *API) databaseStatus() gin.H {
 	counts, err := a.Svc.Store.TableCounts()
 	status := gin.H{"path": a.Svc.Store.Path()}
@@ -48,6 +51,7 @@ func (a *API) databaseStatus() gin.H {
 	return status
 }
 
+// formatUptime 按时长量级选择单位，格式化成「X 天 Y 小时 Z 分」的中文表达。
 func formatUptime(elapsed time.Duration) string {
 	seconds := int64(elapsed.Seconds())
 	days := seconds / 86400
@@ -64,6 +68,7 @@ func formatUptime(elapsed time.Duration) string {
 
 // NotFound 处理未注册的路径，保持统一信封格式。
 func NotFound(c *gin.Context) {
+	// 非业务错误也走统一信封，前端解析响应结构时不需要分支处理
 	c.JSON(404, resp.Envelope{
 		Code:    resp.CodeBadParam,
 		Message: fmt.Sprintf("接口不存在：%s %s", c.Request.Method, c.Request.URL.Path),

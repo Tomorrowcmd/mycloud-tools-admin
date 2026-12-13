@@ -33,6 +33,10 @@ python ../mycloud-tools-package/smoke_test.py   # 逐个接口冒烟测试（脚
 | calc | `GET /api/v1/calc/currency-converter` | 实时汇率 + 缓存 + 全币种对照表 |
 | calc | `POST /api/v1/calc/tax-calculator` | 工资个税 / 年终奖，税率表来自 SQLite |
 | crypto | `POST /api/v1/crypto/rsa-keygen` | RSA 密钥对（PEM + JWK） |
+| crypto | `POST /api/v1/crypto/argon2-hash` | Argon2id / Argon2i 密码哈希生成与校验 |
+| crypto | `POST /api/v1/crypto/scrypt-hash` | scrypt 密码哈希生成与校验 |
+| crypto | `POST /api/v1/crypto/pbkdf2-password` | PBKDF2 / Django / Spring / 加盐密码哈希生成与校验 |
+| crypto | `GET/POST/DELETE /api/v1/crypto/iso-checksums` | ISO 镜像 SHA-256 校验记录持久化管理 |
 | network | `GET /api/v1/network/ip-lookup` | IP 分类/进制 + 归属地（服务端查询并缓存） |
 | network | `GET /api/v1/network/ipv6-lookup` | 展开/压缩/分组明细/PTR |
 | network | `GET /api/v1/network/dns-lookup` | 直连 DNS 53，支持内网域名与 TTL |
@@ -63,6 +67,7 @@ python ../mycloud-tools-package/smoke_test.py   # 逐个接口冒烟测试（脚
 | `APP_RECORD_USAGE` | `true` | 是否记录工具调用统计 |
 | `APP_ACCESS_LOG` | `true` | 是否逐条打印请求日志（方法/状态码/耗时/来源/路径） |
 | `APP_ALLOW_PRIVATE_TARGETS` | `false` | 是否允许 ping/证书/头代理探测内网（放开等于提供 SSRF 跳板） |
+| `APP_ALLOW_FAKE_IP` | `true` | 是否放行 `198.18.0.0/15` 代理 Fake-IP 网段（宿主机 TUN 代理场景防误拦） |
 | `APP_ALLOW_ORIGINS` | `*` | CORS 允许来源，逗号分隔 |
 | `APP_OUI_FILE` | 空 | 完整 IEEE OUI CSV 路径，启动时导入覆盖内置 OUI |
 | `APP_PORT_FILE` | 空 | 完整 IANA 端口 CSV 路径，启动时导入覆盖内置端口表 |

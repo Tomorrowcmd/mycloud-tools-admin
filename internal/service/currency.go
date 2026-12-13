@@ -54,11 +54,13 @@ func (s *Services) ConvertCurrency(ctx context.Context, amount float64, from, to
 	}
 
 	// cnyOf[code] = 1 单位该币种折合多少人民币
+	// 初始值取 currency 表的内置静态汇率，实时源不可用时直接用它兜底
 	cnyOf := make(map[string]float64, len(currencies))
 	for _, item := range currencies {
 		cnyOf[item.Code] = item.CNY
 	}
 
+	// 兜底顺序：实时汇率 → SQLite 缓存（见 loadRates）→ currency 表内置静态汇率
 	scope := "内置静态参考汇率（非实时）"
 	source := "本地 SQLite currency 表"
 	updatedAt := "-"
@@ -68,9 +70,11 @@ func (s *Services) ConvertCurrency(ctx context.Context, amount float64, from, to
 			if _, known := table[code]; !known || perCNY <= 0 {
 				continue
 			}
+			// 上游口径是「1 元 = perCNY 外币」，取倒数换算成「1 外币 = ? 元」
 			cnyOf[code] = 1 / perCNY
 			applied++
 		}
+		// 至少覆盖一个币种才算实时成功，否则维持静态兜底口径
 		if applied > 0 {
 			scope = fmt.Sprintf("实时汇率（覆盖 %d/%d 个币种）", applied, len(table))
 			source = liveSource
@@ -132,6 +136,7 @@ func (s *Services) loadRates(ctx context.Context) (map[string]float64, string, t
 	if s.Cfg.CurrencyAPI == "" {
 		return nil, "", time.Time{}, fmt.Errorf("未配置 APP_CURRENCY_API")
 	}
+	// 缓存抓取时间在 RateTTL 内视为未过期，直接复用，避免频繁请求上游
 	if cached, source, fetchedAt, ok, err := s.Store.LoadRateCache("CNY", s.Cfg.RateTTL); err == nil && ok {
 		return cached, orDefault(source, s.Cfg.CurrencyAPI), fetchedAt, nil
 	}
@@ -152,6 +157,7 @@ func (s *Services) loadRates(ctx context.Context) (map[string]float64, string, t
 	}
 	defer response.Body.Close()
 
+	// 限制响应体最大 2MB，防止异常上游撑爆内存
 	payload, err := io.ReadAll(io.LimitReader(response.Body, 2<<20))
 	if err != nil {
 		return nil, "", time.Time{}, err
@@ -170,6 +176,7 @@ func (s *Services) loadRates(ctx context.Context) (map[string]float64, string, t
 		return nil, "", time.Time{}, fmt.Errorf("上游返回 result=%s%s", data.Result, errorTypeSuffix(data.ErrorType))
 	}
 
+	// 优先采用上游声明的最后更新时间，缺失时才用本次抓取时间
 	fetchedAt := s.Now()
 	if data.TimeLastUnix > 0 {
 		fetchedAt = time.Unix(data.TimeLastUnix, 0).In(s.Cfg.Timezone)
@@ -178,12 +185,14 @@ func (s *Services) loadRates(ctx context.Context) (map[string]float64, string, t
 	if host := upstreamHost(source); host != "" {
 		source = host
 	}
+	// 回写缓存；即使失败也不影响本次结果，仅下次请求会重新拉取
 	if err = s.Store.SaveRateCache("CNY", data.Rates, source); err != nil {
 		return data.Rates, source, fetchedAt, nil
 	}
 	return data.Rates, source, fetchedAt, nil
 }
 
+// upstreamHost 提取 URL 中的主机名，用作对外展示的简洁数据源标识。
 func upstreamHost(endpoint string) string {
 	index := strings.Index(endpoint, "://")
 	if index < 0 {
@@ -196,6 +205,7 @@ func upstreamHost(endpoint string) string {
 	return rest
 }
 
+// errorTypeSuffix 在上游错误信息后追加 error-type 详情；为空则不追加。
 func errorTypeSuffix(errorType string) string {
 	if strings.TrimSpace(errorType) == "" {
 		return ""

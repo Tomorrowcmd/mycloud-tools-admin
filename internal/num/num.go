@@ -1,3 +1,4 @@
+// Package num 提供与前端 lib/common.ts 对齐的数值舍入与格式化函数。
 package num
 
 import (
@@ -16,6 +17,7 @@ func Round(value float64, digits int) float64 {
 		return value
 	}
 	factor := math.Pow(10, float64(digits))
+	// 按符号方向补偿 epsilon，抵消浮点表示误差（如 1.005 实际存为 1.00499999…）。
 	sign := 1.0
 	if value < 0 {
 		sign = -1.0
@@ -44,6 +46,7 @@ func Group(text string) string {
 		intPart, decPart = text[:dot], text[dot:]
 	}
 	var builder strings.Builder
+	// 首组长度取位数除以 3 的余数，余数为 0 时首组取 3 位，之后每 3 位补一个逗号。
 	lead := len(intPart) % 3
 	if lead == 0 {
 		lead = 3
@@ -64,6 +67,7 @@ func Group(text string) string {
 
 // TrimFloat 输出不带多余零的数值字符串，等价于 JS 的 String(number)。
 func TrimFloat(value float64) string {
+	// 仅绝对值小于 1e15 的整数才转 int64 输出，避免大数转换丢失精度。
 	if value == math.Trunc(value) && math.Abs(value) < 1e15 {
 		return strconv.FormatInt(int64(value), 10)
 	}

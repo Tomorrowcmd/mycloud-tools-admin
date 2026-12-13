@@ -17,6 +17,7 @@ import (
 	"mycloud-tools-admin/internal/resp"
 )
 
+// whois 协议常量：43 端口、超时、单次响应读取上限与 IANA 引导服务器。
 const (
 	whoisPort       = "43"
 	whoisTimeout    = 8 * time.Second
@@ -26,39 +27,41 @@ const (
 
 // whoisServers 常用 TLD 的权威 whois 服务器，命中后可少一次 IANA 查询。
 var whoisServers = map[string]string{
-	"com":  "whois.verisign-grs.com",
-	"net":  "whois.verisign-grs.com",
-	"org":  "whois.pir.org",
-	"info": "whois.afilias.net",
-	"biz":  "whois.biz",
-	"me":   "whois.nic.me",
-	"io":   "whois.nic.io",
-	"co":   "whois.nic.co",
-	"dev":  "whois.nic.google",
-	"app":  "whois.nic.google",
-	"cn":   "whois.cnnic.cn",
+	"com":    "whois.verisign-grs.com",
+	"net":    "whois.verisign-grs.com",
+	"org":    "whois.pir.org",
+	"info":   "whois.afilias.net",
+	"biz":    "whois.biz",
+	"me":     "whois.nic.me",
+	"io":     "whois.nic.io",
+	"co":     "whois.nic.co",
+	"dev":    "whois.nic.google",
+	"app":    "whois.nic.google",
+	"cn":     "whois.cnnic.cn",
 	"com.cn": "whois.cnnic.cn",
 	"net.cn": "whois.cnnic.cn",
 	"org.cn": "whois.cnnic.cn",
-	"hk":   "whois.hkirc.hk",
-	"tw":   "whois.twnic.net.tw",
-	"jp":   "whois.jprs.jp",
-	"kr":   "whois.kr",
-	"de":   "whois.denic.de",
-	"fr":   "whois.nic.fr",
-	"nl":   "whois.sidn.nl",
-	"uk":   "whois.nic.uk",
-	"ru":   "whois.tcinet.ru",
-	"br":   "whois.registro.br",
-	"in":   "whois.registry.in",
-	"sg":   "whois.sgnic.sg",
-	"au":   "whois.auda.org.au",
-	"top":  "whois.nic.top",
-	"xyz":  "whois.nic.xyz",
-	"site": "whois.nic.site",
+	"hk":     "whois.hkirc.hk",
+	"tw":     "whois.twnic.net.tw",
+	"jp":     "whois.jprs.jp",
+	"kr":     "whois.kr",
+	"de":     "whois.denic.de",
+	"fr":     "whois.nic.fr",
+	"nl":     "whois.sidn.nl",
+	"uk":     "whois.nic.uk",
+	"ru":     "whois.tcinet.ru",
+	"br":     "whois.registro.br",
+	"in":     "whois.registry.in",
+	"sg":     "whois.sgnic.sg",
+	"au":     "whois.auda.org.au",
+	"top":    "whois.nic.top",
+	"xyz":    "whois.nic.xyz",
+	"site":   "whois.nic.site",
 	"online": "whois.nic.online",
 }
 
+// rdapResponse 是 RDAP（RFC 9083）域名查询的响应结构；
+// raw 保留原始 JSON，供「查看原始数据」展示。
 type rdapResponse struct {
 	LDHName     string       `json:"ldhName"`
 	Handle      string       `json:"handle"`
@@ -71,11 +74,13 @@ type rdapResponse struct {
 	raw []byte
 }
 
+// rdapEvent 时间线事件，如注册、到期、最后更新。
 type rdapEvent struct {
 	EventAction string `json:"eventAction"`
 	EventDate   string `json:"eventDate"`
 }
 
+// rdapEntity 域名相关实体（注册商、注册人等），通过 Roles 区分角色。
 type rdapEntity struct {
 	Roles      []string    `json:"roles"`
 	Handle     string      `json:"handle"`
@@ -83,15 +88,18 @@ type rdapEntity struct {
 	PublicIDs  []rdapPubID `json:"publicIds"`
 }
 
+// rdapPubID 实体的公共标识，例如注册商的 IANA ID。
 type rdapPubID struct {
 	Type       string `json:"type"`
 	Identifier string `json:"identifier"`
 }
 
+// rdapNS 名称服务器条目。
 type rdapNS struct {
 	LDHName string `json:"ldhName"`
 }
 
+// rdapDNSSEC 表示父域是否对该域启用 DNSSEC 签名。
 type rdapDNSSEC struct {
 	DelegationSigned bool `json:"delegationSigned"`
 }
@@ -107,10 +115,12 @@ func (s *Services) Whois(ctx context.Context, domain string, wantRaw bool) (map[
 		return nil, resp.MissingParam("域名")
 	}
 
+	// 输入是 IP 时不适用域名 RDAP，改走各 RIR 的 IP whois 分支
 	if parsedDomain.IsIP {
 		return s.whoisIP(ctx, name, wantRaw)
 	}
 
+	// RDAP 优先：结构化且带时间线；失败（未开放 RDAP 的 TLD 等）再回退 43 端口
 	if data, err := s.queryRDAP(ctx, name); err == nil {
 		return buildRDAPResult(name, data, wantRaw), nil
 	}
@@ -122,6 +132,7 @@ func (s *Services) Whois(ctx context.Context, domain string, wantRaw bool) (map[
 	return buildWhoisTextResult(name, server, text, wantRaw), nil
 }
 
+// queryRDAP 请求 rdap.org 引导服务，由其重定向到对应注册局的 RDAP 端点。
 func (s *Services) queryRDAP(ctx context.Context, domain string) (*rdapResponse, error) {
 	requestCtx, cancel := context.WithTimeout(ctx, s.Cfg.UpstreamTimeout)
 	defer cancel()
@@ -138,6 +149,7 @@ func (s *Services) queryRDAP(ctx context.Context, domain string) (*rdapResponse,
 	}
 	defer response.Body.Close()
 
+	// 限制响应体大小，防止异常上游返回超大内容
 	payload, err := io.ReadAll(io.LimitReader(response.Body, 4<<20))
 	if err != nil {
 		return nil, err
@@ -153,6 +165,7 @@ func (s *Services) queryRDAP(ctx context.Context, domain string) (*rdapResponse,
 	return &data, nil
 }
 
+// buildRDAPResult 把 RDAP 结构化数据整理成与 43 端口 whois 同构的 info / events / rawJson。
 func buildRDAPResult(domain string, data *rdapResponse, wantRaw bool) map[string]any {
 	registrar := rdapRegistrar(data)
 
@@ -214,6 +227,7 @@ func buildRDAPResult(domain string, data *rdapResponse, wantRaw bool) map[string
 	return map[string]any{"info": info, "events": events, "rawJson": raw}
 }
 
+// rdapRegistrar 从实体列表中找出角色为 registrar 的实体并返回其名称。
 func rdapRegistrar(data *rdapResponse) string {
 	for _, entity := range data.Entities {
 		if !hasRole(entity.Roles, "registrar") {
@@ -226,6 +240,7 @@ func rdapRegistrar(data *rdapResponse) string {
 	return ""
 }
 
+// rdapRegistrarIANA 提取注册商实体的 IANA Registrar ID。
 func rdapRegistrarIANA(data *rdapResponse) string {
 	for _, entity := range data.Entities {
 		if !hasRole(entity.Roles, "registrar") {
@@ -240,6 +255,7 @@ func rdapRegistrarIANA(data *rdapResponse) string {
 	return ""
 }
 
+// hasRole 忽略大小写判断角色列表是否包含指定角色。
 func hasRole(roles []string, want string) bool {
 	for _, role := range roles {
 		if strings.EqualFold(role, want) {
@@ -272,6 +288,7 @@ func vcardFullName(array []any) string {
 	return ""
 }
 
+// remainingDaysText 计算距到期时间的剩余天数，负值表示已过期。
 func remainingDaysText(dateText string) string {
 	parsed, err := parseFlexibleTime(dateText)
 	if err != nil {
@@ -284,6 +301,7 @@ func remainingDaysText(dateText string) string {
 	return fmt.Sprintf("%d 天", days)
 }
 
+// parseFlexibleTime 逐一尝试常见时间布局，兼容各注册局不一致的时间格式。
 func parseFlexibleTime(text string) (time.Time, error) {
 	text = strings.TrimSpace(text)
 	for _, layout := range []string{time.RFC3339, "2006-01-02T15:04:05Z", "2006-01-02 15:04:05", "2006-01-02"} {
@@ -298,6 +316,7 @@ func parseFlexibleTime(text string) (time.Time, error) {
 func (s *Services) queryWhois43(ctx context.Context, domain string) (string, string, error) {
 	server := pickWhoisServer(domain)
 	if server == "" {
+		// 本地表未收录该后缀时，先向 IANA 查询该 TLD 的权威 whois 服务器
 		tld := domain[strings.LastIndex(domain, ".")+1:]
 		ianaText, err := whoisDial(ctx, ianaWhoisServer, tld)
 		if err != nil {
@@ -336,6 +355,7 @@ func pickWhoisServer(domain string) string {
 	return ""
 }
 
+// whoisDial 按 whois 协议直连服务器 43 端口：写入 "查询词\r\n"，读取到连接关闭为止。
 func whoisDial(ctx context.Context, server, query string) (string, error) {
 	dialCtx, cancel := context.WithTimeout(ctx, whoisTimeout)
 	defer cancel()
@@ -352,6 +372,7 @@ func whoisDial(ctx context.Context, server, query string) (string, error) {
 	if _, err = io.WriteString(conn, query+"\r\n"); err != nil {
 		return "", err
 	}
+	// 限制读取上限，防止异常服务器灌入超大响应
 	payload, err := io.ReadAll(io.LimitReader(conn, whoisMaxBytes))
 	if err != nil {
 		return "", err
@@ -363,11 +384,13 @@ func whoisDial(ctx context.Context, server, query string) (string, error) {
 	return text, nil
 }
 
+// findField 在 whois 文本中按 "键: 值" 逐行查找首个匹配 key 的非空值。
 func findField(text string, keys ...string) string {
 	scanner := bufio.NewScanner(strings.NewReader(text))
 	scanner.Buffer(make([]byte, 0, 64<<10), 1<<20)
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
+		// 跳过注释行（各注册局分别以 # 或 % 开头）
 		if strings.HasPrefix(line, "#") || strings.HasPrefix(line, "%") {
 			continue
 		}
@@ -407,6 +430,7 @@ var whoisFieldMap = []struct {
 	{"DNSSEC", []string{"dnssec"}},
 }
 
+// buildWhoisTextResult 解析 43 端口 whois 的自由文本，归一成与 RDAP 相同的 info / events / rawJson 结构。
 func buildWhoisTextResult(domain, server, text string, wantRaw bool) map[string]any {
 	values := map[string][]string{}
 	statuses := make([]string, 0, 4)
@@ -419,6 +443,7 @@ func buildWhoisTextResult(domain, server, text string, wantRaw bool) map[string]
 		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "%") || strings.HasPrefix(line, ";") {
 			continue
 		}
+		// ">>>" 包裹的是注册局自动生成的提示文案，不是字段数据
 		if strings.Contains(line, ">>>") {
 			continue
 		}
@@ -534,9 +559,11 @@ func (s *Services) whoisIP(ctx context.Context, ip string, wantRaw bool) (map[st
 	return map[string]any{"info": info, "events": events, "rawJson": raw}, nil
 }
 
+// queryIPWhois 按 IP 所属号段选择 RIR 服务器（默认 ARIN），并跟随 ReferralServer 到实际管理机构。
 func (s *Services) queryIPWhois(ctx context.Context, ip string) (string, string, error) {
 	parsed := net.ParseIP(ip)
 	server := "whois.arin.net"
+	// ARIN 的查询前缀：n 返回简要记录，IPv6 改用 z 取完整记录
 	query := "n " + ip
 	if parsed != nil && parsed.To4() == nil {
 		query = "z " + ip
@@ -562,6 +589,7 @@ func (s *Services) queryIPWhois(ctx context.Context, ip string) (string, string,
 	return text, server, nil
 }
 
+// isEuropeanIP 粗判 IP 是否落在 RIPE NCC（欧洲）管理的号段，命中则直接查 RIPE。
 func isEuropeanIP(ip net.IP) bool {
 	if ip == nil {
 		return false
@@ -574,6 +602,7 @@ func isEuropeanIP(ip net.IP) bool {
 	return false
 }
 
+// isAPNICRange 粗判 IP 是否落在 APNIC（亚太）管理的号段，命中则直接查 APNIC。
 func isAPNICRange(ip net.IP) bool {
 	if ip == nil {
 		return false
@@ -586,6 +615,7 @@ func isAPNICRange(ip net.IP) bool {
 	return false
 }
 
+// dedupe 忽略大小写与首尾空白去重，保留首次出现顺序。
 func dedupe(items []string) []string {
 	seen := map[string]bool{}
 	out := make([]string, 0, len(items))
@@ -600,6 +630,7 @@ func dedupe(items []string) []string {
 	return out
 }
 
+// orDefault 在值为空白时返回兜底文案。
 func orDefault(value, fallback string) string {
 	if strings.TrimSpace(value) == "" {
 		return fallback

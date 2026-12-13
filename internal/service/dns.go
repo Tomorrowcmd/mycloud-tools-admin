@@ -22,6 +22,7 @@ var dnsServers = map[string]string{
 	"opendns":    "208.67.222.222:53",
 }
 
+// dnsStatusText 把 DNS 响应头中的 RCODE 映射为中文说明，供前端状态栏展示。
 var dnsStatusText = map[int]string{
 	0: "NOERROR 查询成功",
 	1: "FORMERR 请求格式错误",
@@ -34,8 +35,10 @@ var dnsStatusText = map[int]string{
 // dnsRecordTypes 与前端 DNS_RECORD_TYPES 保持一致。
 var dnsRecordTypes = []string{"A", "AAAA", "CNAME", "MX", "TXT", "NS", "SOA", "PTR", "CAA", "SRV"}
 
+// dnsTimeout 是单次 DNS 查询的总超时，UDP 收发与 TCP 回退共用。
 const dnsTimeout = 5 * time.Second
 
+// dnsStatusName 将 RCODE 转成带中文说明的状态文本，未知码原样输出数值。
 func dnsStatusName(code int) string {
 	if text, ok := dnsStatusText[code]; ok {
 		return text
@@ -93,6 +96,7 @@ func (s *Services) ResolveDNS(ctx context.Context, domain string, types []string
 	return map[string]any{"table": rows, "status": status}, nil
 }
 
+// dnsAnswer 是统一后的单条解析结果，屏蔽原始报文查询与系统解析器的输出差异。
 type dnsAnswer struct {
 	recordType string
 	name       string
@@ -100,6 +104,8 @@ type dnsAnswer struct {
 	data       string
 }
 
+// dnsTarget 解析 provider 参数：内置服务商映射、system 走操作系统解析器，
+// 也接受直接填写的 DNS 服务器 IP（可带端口）。
 func dnsTarget(provider string) (server string, useSystem bool, err error) {
 	provider = strings.TrimSpace(strings.ToLower(provider))
 	if provider == "" || provider == "system" || provider == "os" {
@@ -122,6 +128,7 @@ func dnsTarget(provider string) (server string, useSystem bool, err error) {
 	return net.JoinHostPort(host, port), false, nil
 }
 
+// providerLabel 生成状态栏里展示用的解析服务名称。
 func providerLabel(provider, server string, useSystem bool) string {
 	if useSystem {
 		return "system（操作系统解析器，可解析内网域名）"
@@ -132,6 +139,7 @@ func providerLabel(provider, server string, useSystem bool) string {
 	return fmt.Sprintf("%s（%s）", provider, server)
 }
 
+// queryOne 按 useSystem 分发：系统解析器或直连指定服务器的原始报文查询。
 func (s *Services) queryOne(ctx context.Context, name, recordType, server string, useSystem bool) (int, []dnsAnswer) {
 	if useSystem {
 		answers, err := s.queryBySystemResolver(ctx, name, recordType)
@@ -170,6 +178,7 @@ func (s *Services) queryByRawDNS(ctx context.Context, name, recordType, server s
 	if _, err = conn.Write(query); err != nil {
 		return 2, nil
 	}
+	// UDP 数据报最大 64KB，准备满长度缓冲区一次读入应答
 	buffer := make([]byte, 65535)
 	length, err := conn.Read(buffer)
 	if err != nil {
@@ -235,17 +244,22 @@ func dnsTypeName(kind dnsmessage.Type) string {
 	return kind.String()
 }
 
+// dnsResource 成对保存资源记录的头部与正文，供后续按类型格式化。
 type dnsResource struct {
 	header dnsmessage.ResourceHeader
 	body   dnsmessage.ResourceBody
 }
 
+// buildDNSQuery 构造一条标准的 DNS 查询报文（头部 + 单个 Question）。
 func buildDNSQuery(name string, messageType dnsmessage.Type) ([]byte, error) {
+	// DNS 报文中的域名必须以根标签 "." 结尾，否则会被服务器当作相对名处理
 	fqdn := strings.TrimSuffix(name, ".") + "."
 	parsedName, err := dnsmessage.NewName(fqdn)
 	if err != nil {
 		return nil, err
 	}
+	// 头部：随机事务 ID 用于把应答与本次查询匹配并降低缓存投毒风险；
+	// RD 置位，请求服务器做递归查询而不是只返回指引
 	builder := dnsmessage.NewBuilder(make([]byte, 0, 512), dnsmessage.Header{
 		ID:               uint16(rand.IntN(1 << 16)),
 		RecursionDesired: true,
@@ -263,12 +277,15 @@ func buildDNSQuery(name string, messageType dnsmessage.Type) ([]byte, error) {
 	return builder.Finish()
 }
 
+// parseDNSMessage 解析完整 DNS 应答报文，返回 Answer 段的资源记录（无应答时退回 Authority 段）。
 func parseDNSMessage(payload []byte) ([]dnsResource, dnsmessage.Header, error) {
 	var parser dnsmessage.Parser
 	header, err := parser.Start(payload)
 	if err != nil {
 		return nil, header, err
 	}
+	// dnsmessage.Parser 必须按 Question → Answer → Authority → Additional 的顺序消费各段，
+	// 跳过中间段会导致后续解析失败，因此即使不关心 Question 也要先读完
 	if _, err = parser.AllQuestions(); err != nil {
 		return nil, header, err
 	}
@@ -290,6 +307,8 @@ func parseDNSMessage(payload []byte) ([]dnsResource, dnsmessage.Header, error) {
 	return out, header, nil
 }
 
+// queryOverTCP 在 UDP 应答被截断（TC 位）时按 RFC 1035 改用 TCP 重查；
+// TCP 上的 DNS 报文需要 2 字节大端长度前缀成帧。
 func queryOverTCP(ctx context.Context, server string, query []byte) ([]dnsResource, dnsmessage.Header, error) {
 	dialer := &net.Dialer{Timeout: dnsTimeout}
 	conn, err := dialer.DialContext(ctx, "tcp", server)
@@ -300,6 +319,7 @@ func queryOverTCP(ctx context.Context, server string, query []byte) ([]dnsResour
 	if err = conn.SetDeadline(time.Now().Add(dnsTimeout)); err != nil {
 		return nil, dnsmessage.Header{}, err
 	}
+	// 2 字节大端长度前缀，是 TCP DNS 的成帧方式
 	prefix := []byte{byte(len(query) >> 8), byte(len(query))}
 	if _, err = conn.Write(append(prefix, query...)); err != nil {
 		return nil, dnsmessage.Header{}, err
@@ -319,6 +339,7 @@ func queryOverTCP(ctx context.Context, server string, query []byte) ([]dnsResour
 	return parseDNSMessage(payload)
 }
 
+// readFull 循环读取直到填满缓冲区，TCP 流式返回可能分多次到达。
 func readFull(conn net.Conn, buffer []byte) (int, error) {
 	total := 0
 	for total < len(buffer) {
@@ -331,6 +352,8 @@ func readFull(conn net.Conn, buffer []byte) (int, error) {
 	return total, nil
 }
 
+// dnsMessageType 把记录类型字符串映射为 dnsmessage.Type；
+// CAA（类型号 257）在 dnsmessage 中没有现成常量，直接用数值。
 func dnsMessageType(recordType string) (dnsmessage.Type, bool) {
 	switch recordType {
 	case "A":
@@ -358,11 +381,14 @@ func dnsMessageType(recordType string) (dnsmessage.Type, bool) {
 	}
 }
 
+// formatResource 按记录类型把报文正文格式化成展示文本。
 func formatResource(kind dnsmessage.Type, body dnsmessage.ResourceBody) string {
 	switch resource := body.(type) {
 	case *dnsmessage.AResource:
+		// A 记录正文是 [4]byte 定长数组，需转切片后才能交给 net.IP
 		return net.IP(resource.A[:]).String()
 	case *dnsmessage.AAAAResource:
+		// 同理，AAAA 记录正文是 [16]byte
 		return net.IP(resource.AAAA[:]).String()
 	case *dnsmessage.CNAMEResource:
 		return strings.TrimSuffix(resource.CNAME.String(), ".")
@@ -382,6 +408,7 @@ func formatResource(kind dnsmessage.Type, body dnsmessage.ResourceBody) string {
 	case *dnsmessage.SRVResource:
 		return fmt.Sprintf("%d %d %d %s", resource.Priority, resource.Weight, resource.Port, strings.TrimSuffix(resource.Target.String(), "."))
 	case *dnsmessage.SOAResource:
+		// 注意 SOA 的字段命名：主权威服务器叫 NS、管理员邮箱叫 MBox，与 NS 记录无关，容易踩坑
 		return fmt.Sprintf("mname=%s rname=%s serial=%d refresh=%d retry=%d expire=%d minTTL=%d",
 			strings.TrimSuffix(resource.NS.String(), "."),
 			strings.TrimSuffix(resource.MBox.String(), "."),
@@ -432,6 +459,7 @@ func (s *Services) queryBySystemResolver(ctx context.Context, name, recordType s
 
 	switch recordType {
 	case "A", "AAAA":
+		// LookupIPAddr 会同时返回 IPv4 与 IPv6 结果，需要按记录类型过滤
 		ips, err := resolver.LookupIPAddr(queryCtx, name)
 		if err != nil {
 			return nil, err

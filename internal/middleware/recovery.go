@@ -15,6 +15,7 @@ func Recovery() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		defer func() {
 			if recovered := recover(); recovered != nil {
+				// 完整堆栈写入日志便于排查；响应体只返回统一信封，不向前端暴露内部细节。
 				log.Printf("[panic] %s %s: %v\n%s", c.Request.Method, c.Request.URL.Path, recovered, debug.Stack())
 				c.AbortWithStatusJSON(http.StatusInternalServerError, resp.Envelope{
 					Code:    resp.CodeInternal,

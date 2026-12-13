@@ -17,6 +17,7 @@ func (s *Services) CalculateTax(salary, insurance, special, bonus float64, separ
 	if salary < 0 {
 		return nil, resp.OutOfRange("月薪不能为负数，当前 %.2f", salary)
 	}
+	// 扣除项与奖金为负时按 0 处理，避免负数扭曲应税所得
 	insurance = math.Max(0, insurance)
 	special = math.Max(0, special)
 	bonus = math.Max(0, bonus)
@@ -33,8 +34,10 @@ func (s *Services) CalculateTax(salary, insurance, special, bonus float64, separ
 		return nil, resp.Internal(fmt.Errorf("税率表数据缺失，请检查 tax_bracket 表"))
 	}
 
+	// 月应纳税所得额 = 月薪 − 起征点(5000) − 五险一金 − 专项附加扣除，不足按 0 计
 	monthlyTaxable := math.Max(0, salary-taxThreshold-insurance-special)
 	monthly := bracketTax(monthlyTaxable, monthlyBrackets)
+	// 累计预扣的简化口径：假设全年月薪不变，年应纳税所得额 = 月度 × 12
 	annualTaxable := monthlyTaxable * 12
 	annual := bracketTax(annualTaxable, annualBrackets)
 	netMonthly := salary - insurance - monthly.tax
@@ -45,6 +48,8 @@ func (s *Services) CalculateTax(salary, insurance, special, bonus float64, separ
 
 	switch {
 	case bonus > 0 && separate:
+		// 单独计税：年终奖 ÷ 12 的商数仅用于查找月度税率档，
+		// 税额 = 奖金全额 × 适用税率 − 速算扣除数（扣除数只减一次，不乘 12）
 		monthlyBonus := bonus / 12
 		bracket := bracketTax(monthlyBonus, monthlyBrackets)
 		bonusTax = math.Max(0, bonus*bracket.rate-bracket.deduction)
@@ -56,6 +61,8 @@ func (s *Services) CalculateTax(salary, insurance, special, bonus float64, separ
 		bonusInfo.Set("税后年终奖", num.Format(bonus-bonusTax, 2)+" 元")
 		totalNet += bonus - bonusTax
 	case bonus > 0:
+		// 并入综合所得：奖金并入全年应纳税所得额，
+		// 年终奖分摊的税额 = 合并后全年税额 − 不含奖金的全年税额
 		mergedTaxable := math.Max(0, (salary-taxThreshold-insurance-special)*12+bonus)
 		merged := bracketTax(mergedTaxable, annualBrackets)
 		bonusTax = math.Max(0, merged.tax-annual.tax)
@@ -69,8 +76,12 @@ func (s *Services) CalculateTax(salary, insurance, special, bonus float64, separ
 		bonusInfo.Set("提示", "未填写年终奖")
 	}
 
+	// 展示用税率表：综合所得为七级累进（3%/10%/20%/25%/30%/35%/45%），
+	// 速算扣除数（0/2520/16920/31920/52920/85170/181920）由各级下限与税率差累计推出；
+	// 档位数据存于 SQLite tax_bracket 表，政策调整时只需改数据、不用改代码
 	rows := make([]map[string]any, 0, len(annualBrackets))
 	for index, item := range annualBrackets {
+		// 同一档的月度速算扣除数按档位序号对齐取出，与年度值并排展示
 		var monthlyDeduction float64
 		if index < len(monthlyBrackets) {
 			monthlyDeduction = monthlyBrackets[index].Deduction
@@ -106,6 +117,7 @@ func (s *Services) CalculateTax(salary, insurance, special, bonus float64, separ
 	}, nil
 }
 
+// taxResult 记录一次档位计算的税额、适用税率与速算扣除数。
 type taxResult struct {
 	tax       float64
 	rate      float64
@@ -131,6 +143,7 @@ func bracketTax(taxable float64, brackets []store.Bracket) taxResult {
 	}
 }
 
+// bracketRange 拼接档位区间文案；上限为空表示无上限的最高档。
 func bracketRange(min float64, max *float64) string {
 	if max == nil {
 		return fmt.Sprintf("超过 %s 元", num.Format(min, 0))
@@ -138,6 +151,7 @@ func bracketRange(min float64, max *float64) string {
 	return fmt.Sprintf("%s ~ %s 元", num.Format(min, 0), num.Format(*max, 0))
 }
 
+// maxPtr 把档位上限除以 12 换算成月度口径；nil（无上限）原样透传。
 func maxPtr(value *float64, divisor float64) *float64 {
 	if value == nil {
 		return nil
@@ -146,6 +160,7 @@ func maxPtr(value *float64, divisor float64) *float64 {
 	return &scaled
 }
 
+// percent 把小数比例格式化为百分比文案。
 func percent(ratio float64, digits int) string {
 	return num.TrimFloat(num.Round(ratio*100, digits)) + "%"
 }
