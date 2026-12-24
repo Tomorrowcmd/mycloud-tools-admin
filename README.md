@@ -1,12 +1,12 @@
 # mycloud-tools-admin
 
 云工具集（`mycloud-tools-web`，Vue 3 + Vite）的 Go 后端，实现《API 接口文档》中
-"必须/建议/可选调用后端"的接口。技术栈：Gin + SQLite（modernc.org/sqlite，纯 Go 无需 CGO）。
+"必须/建议/可选调用后端"的接口。技术栈：Gin + PostgreSQL 16（`pgx/v5/stdlib`，纯 Go 无需 CGO）。
 
 ## 快速开始
 
 ```bash
-go run .                 # 默认监听 :9020，数据库 data/tools.db（首次启动自动建表并播种）
+go run .                 # 默认监听 :9020，连接 PostgreSQL（首次启动自动建表并幂等播种）
 python ../mycloud-tools-package/smoke_test.py   # 逐个接口冒烟测试（脚本在仓库同级 mycloud-tools-package 目录）
 ```
 
@@ -57,7 +57,15 @@ python ../mycloud-tools-package/smoke_test.py   # 逐个接口冒烟测试（脚
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
 | `APP_ADDR` | `:9020` | 监听地址，需与前端 vite proxy 一致 |
-| `APP_DB_PATH` | `data/tools.db` | SQLite 文件路径，父目录自动创建 |
+| `APP_DB_DSN` | 空 | 完整 PostgreSQL DSN（设置后优先于分项配置） |
+| `APP_DB_HOST` | `127.0.0.1` | PostgreSQL 主机地址（本地开发放 `.env`，Docker 部署用 `host.docker.internal`） |
+| `APP_DB_PORT` | `5432` | PostgreSQL 端口 |
+| `APP_DB_USER` | `postgres` | PostgreSQL 用户名 |
+| `APP_DB_PASSWORD` | `postgres` | PostgreSQL 密码 |
+| `APP_DB_NAME` | `mycloud_tools` | PostgreSQL 数据库名 |
+| `APP_DB_SSLMODE` | `disable` | PostgreSQL SSL 模式 |
+| `APP_DB_MAX_OPEN_CONNS` | `20` | 最大数据库连接数 |
+| `APP_DB_MAX_IDLE_CONNS` | `5` | 最大空闲连接数 |
 | `APP_GIN_MODE` | `release` | `debug` 可看请求日志 |
 | `APP_TIMEZONE` | `Asia/Shanghai` | 所有对外时间按此时区输出 |
 | `APP_CURRENCY_API` | `https://open.er-api.com/v6/latest/CNY` | 实时汇率源，留空则只用内置静态汇率 |
@@ -97,6 +105,6 @@ internal/data            内置 CSV 数据（HTTP 状态码、MIME、端口、�
 - **ICMP 权限**：非特权 UDP ICMP 套接字能测时延与丢包，但拿不到 TTL；
   若以管理员/root 运行可自行改为 raw socket 以补齐 TTL。
 - **内网 DNS**：`provider=system` 走操作系统解析器，可解析内网域名；默认 google/cloudflare/aliyun 直连 UDP 53。
-- **数据库路径**：`APP_DB_PATH` 默认 `data/tools.db` 是相对路径，按**进程启动时的工作目录**解析（与二进制位置无关）。
-  运行期实际路径可从 `GET /api/v1/health` 的 `data.db.path` 查看；WAL 模式会额外产生 `-wal` / `-shm` 两个文件。
+- **数据库连接**：通过环境变量或本地 `.env`（可复制 `.env.example`，不入 Git）配置 `APP_DB_HOST` / `APP_DB_PORT` / `APP_DB_USER` / `APP_DB_PASSWORD` / `APP_DB_NAME` 或 `APP_DB_DSN`；Docker 部署使用 `APP_DB_HOST=host.docker.internal`，虚拟机 IP 变化无需改代码。
+  运行期实际连接的脱敏目标与各表行数可从 `GET /api/v1/health` 的 `data.db` 查看。
 

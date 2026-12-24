@@ -40,7 +40,10 @@ func (a *API) Health(c *gin.Context, _ param.Values) (any, error) {
 // databaseStatus 组装数据库自检信息；查询失败只标记 db.ok = false，不影响整体健康响应。
 func (a *API) databaseStatus() gin.H {
 	counts, err := a.Svc.Store.TableCounts()
-	status := gin.H{"path": a.Svc.Store.Path()}
+	status := gin.H{
+		"driver": "postgresql",
+		"target": a.Svc.Store.Target(),
+	}
 	if err != nil {
 		status["ok"] = false
 		status["error"] = err.Error()

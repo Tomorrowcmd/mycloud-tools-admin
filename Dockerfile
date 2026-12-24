@@ -7,7 +7,7 @@ ENV TZ=Asia/Shanghai
 WORKDIR /app
 
 COPY mycloud-tools-admin /app/mycloud-tools-admin
-RUN chmod +x /app/mycloud-tools-admin && mkdir -p /app/data
+RUN chmod +x /app/mycloud-tools-admin
 
 EXPOSE 9020
 

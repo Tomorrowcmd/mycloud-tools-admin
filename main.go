@@ -31,7 +31,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("[fatal] 初始化数据库失败：%v", err)
 	}
-	// 进程退出前关闭数据库，确保 WAL 落盘并释放文件锁。
+	// 进程退出前关闭数据库连接池，确保连接优雅释放。
 	defer func() {
 		if closeErr := st.Close(); closeErr != nil {
 			log.Printf("[warn] 关闭数据库失败：%v", closeErr)
@@ -56,7 +56,7 @@ func main() {
 	}
 
 	log.Printf("[start] mycloud-tools-admin 监听 %s（前端 vite 代理默认指向 127.0.0.1:9020，改端口需同步 vite.config.ts）", cfg.Addr)
-	log.Printf("[start] 对外路径 /api/v1/... 与 /v1/... 等价；数据库 %s；时区 %s", cfg.DBPath, cfg.Timezone)
+	log.Printf("[start] 对外路径 /api/v1/... 与 /v1/... 等价；数据库 %s；时区 %s", cfg.SafeDBTarget(), cfg.Timezone)
 	if len(counts) > 0 {
 		log.Printf("[start] 数据表规模 %v", counts)
 	}

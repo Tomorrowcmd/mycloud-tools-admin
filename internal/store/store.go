@@ -1,27 +1,24 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
-	"os"
-	"path/filepath"
+	"time"
 
-	_ "modernc.org/sqlite"
+	_ "github.com/jackc/pgx/v5/stdlib"
 
 	"mycloud-tools-admin/internal/config"
 )
 
-// Store 封装 SQLite 连接。SQLite 单写入者的特性下把连接池限制为 1，
-// 避免并发写触发 SQLITE_BUSY，读取压力对这个工具站来说可以忽略。
+// Store 封装 PostgreSQL 连接池（pgx/v5 stdlib 纯 Go 驱动，无需 CGO）。
 type Store struct {
-	db  *sql.DB
-	cfg *config.Config
-	// absPath 是解析后的数据库绝对路径，供 /health 自报位置，便于运维确认数据落在哪。
-	absPath string
+	db     *sql.DB
+	cfg    *config.Config
+	target string
 }
 
-// schema 定义全部表结构。所有建表语句均为 IF NOT EXISTS，可重复执行，
-// 首次启动建表、后续版本升级重跑都不会影响已有数据。
+// schema 定义全部 PostgreSQL 表结构。所有建表与索引语句均为 IF NOT EXISTS，可幂等重复执行。
 const schema = `
 CREATE TABLE IF NOT EXISTS schema_meta (
 	key   TEXT PRIMARY KEY,
@@ -29,10 +26,10 @@ CREATE TABLE IF NOT EXISTS schema_meta (
 );
 
 CREATE TABLE IF NOT EXISTS oui_vendor (
-	prefix     TEXT PRIMARY KEY,
-	vendor     TEXT NOT NULL,
-	source     TEXT NOT NULL DEFAULT 'builtin',
-	imported_at INTEGER NOT NULL DEFAULT 0
+	prefix      TEXT PRIMARY KEY,
+	vendor      TEXT NOT NULL,
+	source      TEXT NOT NULL DEFAULT 'builtin',
+	imported_at BIGINT NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS port_info (
@@ -73,18 +70,19 @@ CREATE INDEX IF NOT EXISTS idx_swap_year ON workday_swap (year);
 CREATE TABLE IF NOT EXISTS tax_bracket (
 	scope      TEXT NOT NULL,
 	seq        INTEGER NOT NULL,
-	min_amount REAL NOT NULL,
-	max_amount REAL,
-	rate       REAL NOT NULL,
-	deduction  REAL NOT NULL,
+	min_amount DOUBLE PRECISION NOT NULL,
+	max_amount DOUBLE PRECISION,
+	rate       DOUBLE PRECISION NOT NULL,
+	deduction  DOUBLE PRECISION NOT NULL,
 	PRIMARY KEY (scope, seq)
 );
 
 CREATE TABLE IF NOT EXISTS currency (
-	code   TEXT PRIMARY KEY,
-	name   TEXT NOT NULL,
-	symbol TEXT NOT NULL,
-	cny    REAL NOT NULL
+	code       TEXT PRIMARY KEY,
+	name       TEXT NOT NULL,
+	symbol     TEXT NOT NULL,
+	cny        DOUBLE PRECISION NOT NULL,
+	sort_order INTEGER NOT NULL DEFAULT 0
 );
 
 -- 实时汇率缓存：base 固定为 CNY，rates 存 JSON 对象，fetched_at 为 Unix 秒
@@ -92,82 +90,72 @@ CREATE TABLE IF NOT EXISTS currency_rate (
 	base       TEXT PRIMARY KEY,
 	rates      TEXT NOT NULL,
 	source     TEXT NOT NULL DEFAULT '',
-	fetched_at INTEGER NOT NULL
+	fetched_at BIGINT NOT NULL
 );
 
 -- IP 归属地缓存，payload 存上游返回的 JSON
 CREATE TABLE IF NOT EXISTS ip_geo (
 	ip         TEXT PRIMARY KEY,
 	payload    TEXT NOT NULL,
-	fetched_at INTEGER NOT NULL
+	fetched_at BIGINT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS tool_usage (
 	tool_id      TEXT PRIMARY KEY,
 	category     TEXT NOT NULL DEFAULT '',
 	calls        INTEGER NOT NULL DEFAULT 0,
-	last_used_at INTEGER NOT NULL DEFAULT 0
+	last_used_at BIGINT NOT NULL DEFAULT 0
 );
 
 -- ISO 镜像与大文件 SHA-256 校验记录表
 CREATE TABLE IF NOT EXISTS iso_checksum (
-	id              INTEGER PRIMARY KEY AUTOINCREMENT,
+	id              BIGSERIAL PRIMARY KEY,
 	file_name       TEXT NOT NULL,
-	file_size       INTEGER NOT NULL DEFAULT 0,
+	file_size       BIGINT NOT NULL DEFAULT 0,
 	sha256          TEXT NOT NULL,
 	official_sha256 TEXT NOT NULL DEFAULT '',
 	matched         INTEGER NOT NULL DEFAULT 0,
 	remark          TEXT NOT NULL DEFAULT '',
-	created_at      INTEGER NOT NULL,
-	updated_at      INTEGER NOT NULL
+	created_at      BIGINT NOT NULL,
+	updated_at      BIGINT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_iso_checksum_updated ON iso_checksum (updated_at DESC);
 `
 
-// Open 打开数据库文件（必要时创建父目录），执行建表并播种初始数据。
+// Open 连接 PostgreSQL 数据库，配置连接池、执行建表并幂等播种初始数据。
 func Open(cfg *config.Config) (*Store, error) {
-	path := cfg.DBPath
-	if parent := filepath.Dir(path); parent != "" && parent != "." {
-		if err := os.MkdirAll(parent, 0o755); err != nil {
-			return nil, fmt.Errorf("创建数据库目录失败: %w", err)
-		}
-	}
-	absolute, err := filepath.Abs(path)
+	dsn := cfg.PostgresDSN()
+	db, err := sql.Open("pgx", dsn)
 	if err != nil {
-		return nil, fmt.Errorf("解析数据库路径失败: %w", err)
+		return nil, fmt.Errorf("打开 PostgreSQL 连接失败: %w", err)
 	}
 
-	// DSN 携带四个 pragma，各有明确目的：
-	//   journal_mode(WAL)：写时允许并发读，适合工具站读多写少的场景；
-	//   busy_timeout(5000)：遇锁最多等 5 秒再放弃，而不是立即报 SQLITE_BUSY；
-	//   synchronous(NORMAL)：WAL 模式下以少量持久性换写入性能，崩溃时仍不损坏数据库；
-	//   foreign_keys(ON)：SQLite 默认关闭外键约束，必须逐连接显式开启。
-	dsn := fmt.Sprintf(
-		"file:%s?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(ON)",
-		// DSN 中路径使用 / 分隔，Windows 下的反斜杠需要先转换
-		filepath.ToSlash(absolute),
-	)
-	db, err := sql.Open("sqlite", dsn)
-	if err != nil {
-		return nil, fmt.Errorf("打开 SQLite 失败: %w", err)
+	maxOpen := cfg.DBMaxOpenConns
+	if maxOpen <= 0 {
+		maxOpen = 20
 	}
-	// SQLite 是单写入者：连接池限制为 1 可避免并发写触发 SQLITE_BUSY（见 Store 类型注释）
-	db.SetMaxOpenConns(1)
-	db.SetMaxIdleConns(1)
+	maxIdle := cfg.DBMaxIdleConns
+	if maxIdle <= 0 {
+		maxIdle = 5
+	}
+	db.SetMaxOpenConns(maxOpen)
+	db.SetMaxIdleConns(maxIdle)
+	db.SetConnMaxLifetime(30 * time.Minute)
+	db.SetConnMaxIdleTime(5 * time.Minute)
 
-	// sql.Open 只校验参数不触碰文件，Ping 才真正打开数据库确认可用
-	if err := db.Ping(); err != nil {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := db.PingContext(ctx); err != nil {
 		db.Close()
-		return nil, fmt.Errorf("连接 SQLite 失败: %w", err)
-	}
-	// 建表语句均为 IF NOT EXISTS，重复执行是幂等的
-	if _, err := db.Exec(schema); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("初始化表结构失败: %w", err)
+		return nil, fmt.Errorf("连接 PostgreSQL(%s) 失败: %w", cfg.SafeDBTarget(), err)
 	}
 
-	store := &Store{db: db, cfg: cfg, absPath: absolute}
-	// 播种是幂等的：已有数据的表会跳过，重启不会覆盖
+	if _, err := db.ExecContext(ctx, schema); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("初始化 PostgreSQL 表结构失败: %w", err)
+	}
+
+	store := &Store{db: db, cfg: cfg, target: cfg.SafeDBTarget()}
 	if err := store.seed(); err != nil {
 		db.Close()
 		return nil, err
@@ -175,7 +163,7 @@ func Open(cfg *config.Config) (*Store, error) {
 	return store, nil
 }
 
-// Close 关闭数据库连接；未打开时调用也安全。
+// Close 关闭数据库连接池；未打开时调用也安全。
 func (s *Store) Close() error {
 	if s.db == nil {
 		return nil
@@ -186,13 +174,13 @@ func (s *Store) Close() error {
 // DB 返回底层 *sql.DB，供需要直接操作数据库的场景使用。
 func (s *Store) DB() *sql.DB { return s.db }
 
-// Path 返回数据库文件的绝对路径（相对路径已按启动时的工作目录解析）。
-func (s *Store) Path() string { return s.absPath }
+// Target 返回脱敏后的数据库连接地址（不含密码），供 /health 展示。
+func (s *Store) Target() string { return s.target }
 
 // meta 读取 schema_meta 中的键值，键不存在时返回 false。
 func (s *Store) meta(key string) (string, bool) {
 	var value string
-	err := s.db.QueryRow(`SELECT value FROM schema_meta WHERE key = ?`, key).Scan(&value)
+	err := s.db.QueryRow(`SELECT value FROM schema_meta WHERE key = $1`, key).Scan(&value)
 	if err != nil {
 		return "", false
 	}
@@ -202,8 +190,8 @@ func (s *Store) meta(key string) (string, bool) {
 // setMeta 写入或更新 schema_meta 中的键值对（upsert）。
 func (s *Store) setMeta(key, value string) error {
 	_, err := s.db.Exec(
-		`INSERT INTO schema_meta (key, value) VALUES (?, ?)
-		 ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+		`INSERT INTO schema_meta (key, value) VALUES ($1, $2)
+		 ON CONFLICT(key) DO UPDATE SET value = EXCLUDED.value`,
 		key, value,
 	)
 	return err

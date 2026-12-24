@@ -2,6 +2,9 @@
 package config
 
 import (
+	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -14,8 +17,18 @@ type Config struct {
 	Addr string
 	// GinMode 取值 debug / release / test。
 	GinMode string
-	// DBPath SQLite 文件路径，父目录不存在时自动创建。
-	DBPath string
+
+	// PostgreSQL 连接配置：若显式提供 APP_DB_DSN 则优先使用，否则由下方分项拼接。
+	DBDSN          string
+	DBHost         string
+	DBPort         int
+	DBUser         string
+	DBPassword     string
+	DBName         string
+	DBSSLMode      string
+	DBMaxOpenConns int
+	DBMaxIdleConns int
+
 	// AllowOrigins CORS 允许的来源，"*" 表示放开。开发环境走 vite 代理属于同源，通常用不到。
 	AllowOrigins []string
 	// Timezone 输出时间使用的时区。
@@ -45,8 +58,9 @@ type Config struct {
 	AllowFakeIP bool
 }
 
-// Load 读取环境变量组装配置，未设置的项使用默认值。
+// Load 读取环境变量组装配置（若工作目录存在 .env 则先加载未显式设置的键），未设置的项使用默认值。
 func Load() *Config {
+	loadDotEnv(".env")
 	tz := envString("APP_TIMEZONE", "Asia/Shanghai")
 	loc, err := time.LoadLocation(tz)
 	if err != nil {
@@ -57,7 +71,15 @@ func Load() *Config {
 	return &Config{
 		Addr:                envString("APP_ADDR", ":9020"),
 		GinMode:             envString("APP_GIN_MODE", "release"),
-		DBPath:              envString("APP_DB_PATH", "data/tools.db"),
+		DBDSN:               envString("APP_DB_DSN", ""),
+		DBHost:              envString("APP_DB_HOST", "127.0.0.1"),
+		DBPort:              envInt("APP_DB_PORT", 5432),
+		DBUser:              envString("APP_DB_USER", "postgres"),
+		DBPassword:          envString("APP_DB_PASSWORD", "postgres"),
+		DBName:              envString("APP_DB_NAME", "mycloud_tools"),
+		DBSSLMode:           envString("APP_DB_SSLMODE", "disable"),
+		DBMaxOpenConns:      envInt("APP_DB_MAX_OPEN_CONNS", 20),
+		DBMaxIdleConns:      envInt("APP_DB_MAX_IDLE_CONNS", 5),
 		AllowOrigins:        envList("APP_ALLOW_ORIGINS", "*"),
 		Timezone:            loc,
 		UpstreamTimeout:     envDuration("APP_UPSTREAM_TIMEOUT", 10*time.Second),
@@ -73,12 +95,87 @@ func Load() *Config {
 	}
 }
 
+// loadDotEnv 读取可选的本地 .env 文件（仅填充当前进程尚未设置的环境变量）。
+// 容器或命令行显式传入的环境变量优先级永远高于 .env；文件不存在时静默忽略。
+func loadDotEnv(path string) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		trimmed = strings.TrimPrefix(trimmed, "export ")
+		key, value, ok := strings.Cut(trimmed, "=")
+		if !ok {
+			continue
+		}
+		key = strings.TrimSpace(key)
+		value = strings.TrimSpace(value)
+		if key == "" {
+			continue
+		}
+		if len(value) >= 2 && ((value[0] == '"' && value[len(value)-1] == '"') || (value[0] == '\'' && value[len(value)-1] == '\'')) {
+			value = value[1 : len(value)-1]
+		}
+		if _, exists := os.LookupEnv(key); !exists {
+			_ = os.Setenv(key, value)
+		}
+	}
+}
+
+// PostgresDSN 返回 pgx 可直接使用的 PostgreSQL 连接串。
+func (c *Config) PostgresDSN() string {
+	if strings.TrimSpace(c.DBDSN) != "" {
+		return strings.TrimSpace(c.DBDSN)
+	}
+	u := &url.URL{
+		Scheme: "postgres",
+		User:   url.UserPassword(c.DBUser, c.DBPassword),
+		Host:   net.JoinHostPort(c.DBHost, strconv.Itoa(c.DBPort)),
+		Path:   "/" + c.DBName,
+	}
+	q := u.Query()
+	q.Set("sslmode", c.DBSSLMode)
+	if c.Timezone != nil && c.Timezone.String() != "" && c.Timezone.String() != "CST" {
+		q.Set("TimeZone", c.Timezone.String())
+	}
+	u.RawQuery = q.Encode()
+	return u.String()
+}
+
+// SafeDBTarget 返回脱敏后的数据库连接标识（不含密码），供启动日志与 /health 接口展示。
+func (c *Config) SafeDBTarget() string {
+	if strings.TrimSpace(c.DBDSN) != "" {
+		if parsed, err := url.Parse(strings.TrimSpace(c.DBDSN)); err == nil && parsed.Host != "" {
+			return fmt.Sprintf("postgres://%s%s", parsed.Host, parsed.Path)
+		}
+		return "postgres://(custom-dsn)"
+	}
+	return fmt.Sprintf("postgres://%s:%d/%s", c.DBHost, c.DBPort, c.DBName)
+}
+
 // envString 读取字符串环境变量，为空时返回默认值。
 func envString(key, def string) string {
 	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
 		return v
 	}
 	return def
+}
+
+// envInt 读取整数环境变量，为空或解析失败时返回默认值。
+func envInt(key string, def int) int {
+	v := strings.TrimSpace(os.Getenv(key))
+	if v == "" {
+		return def
+	}
+	parsed, err := strconv.Atoi(v)
+	if err != nil {
+		return def
+	}
+	return parsed
 }
 
 // envBool 读取布尔环境变量，为空或解析失败时返回默认值。
